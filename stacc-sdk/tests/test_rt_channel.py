@@ -23,11 +23,8 @@ ARM = "robot arm { body { shape: box; dimensions: [200mm, 200mm, 80mm]; mass: 5k
 
 
 @pytest.fixture
-def shm_path():
-    path = f"/dev/shm/stacc_rt_test_{os.getpid()}_{time.monotonic_ns()}"
-    yield path
-    if os.path.exists(path):
-        os.unlink(path)
+def shm_path(tmp_path):
+    return str(tmp_path / "stacc-control.mmap")
 
 
 def test_state_and_command_round_trip(shm_path):
