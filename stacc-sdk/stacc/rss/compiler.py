@@ -1074,6 +1074,11 @@ def compile_robot(
         )
 
     robot.rss_metadata = metadata
+    # A single arm has an unambiguous flange, even with a separate gripper.
+    # Preserve the distal offset used when attaching the gripper to the arm.
+    if robot.fixed_base and len(arm_tips) == 1:
+        _, link, dz = arm_tips[0]
+        robot.rss_arm_tip = (link, dz)
     # RSS `class:` names per link, for `from design import classes` (stacc/rss/importer.py).
     robot.rss_classes = {name: list(cs) for name, cs in link_classes.items() if cs}
     robot.rss_warnings = warnings

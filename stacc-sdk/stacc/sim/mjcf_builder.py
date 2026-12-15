@@ -320,6 +320,11 @@ def robot_to_mjcf(robot, config) -> str:
         color_idx[0] += 1
         ET.SubElement(body, "geom", **geom_attrs)
 
+        flange = getattr(robot, "rss_arm_tip", None)
+        if flange and link.name == flange[0]:
+            ET.SubElement(body, "site", name="rss_flange", pos=f"0 0 {flange[1]}",
+                          size="0.003", rgba="0 0 0 0")
+
         # A rotor: thrust is applied at this site, along its +Z axis.
         if getattr(link, "thruster", None):
             ET.SubElement(body, "site", name=f"{link.name}_thrust", pos="0 0 0", size="0.005")

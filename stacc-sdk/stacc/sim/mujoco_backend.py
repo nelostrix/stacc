@@ -9,7 +9,6 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Any, Dict, Optional
 
-import mujoco
 import numpy as np
 import mujoco
 import mujoco.viewer
@@ -101,6 +100,18 @@ class MuJoCoBackend(PhysicsBackend):
         for sensor in robot.sensors:
             if hasattr(sensor, "set_mujoco_backend"):
                 sensor.set_mujoco_backend(self.model, self.data)
+
+    def flange_pose(self):
+        """Read the flange at the post-integration qpos without advancing physics."""
+        from stacc.kinematics.transforms import rotation_to_euler
+
+        if not hasattr(self, "_pose_data"):
+            self._pose_data = mujoco.MjData(self.model)
+        self._pose_data.qpos[:] = self.data.qpos
+        mujoco.mj_fwdPosition(self.model, self._pose_data)
+        site = self._pose_data.site("rss_flange")
+        angles = rotation_to_euler(site.xmat.reshape(3, 3))
+        return dict(zip(("x", "y", "z", "roll", "pitch", "yaw"), [*site.xpos, *angles]))
 
     def reset(self):
         """Reset MuJoCo model state to initial configuration."""

@@ -3,10 +3,7 @@
 
 Serves the /v1/* NELO-Studio UI contract, backed by the real stacc SDK:
 MuJoCo physics + stacc.kinematics FK/IK instead of hand-rolled math.
-Every endpoint below keeps its original response shape.
-
-If the SDK cannot be imported, the server degrades to the built-in analytic
-kernel (same response shapes) so the UI never gets a dead endpoint.
+Without a live simulator, keep diagnostics available and reject robot actions.
 """
 
 import os
@@ -19,6 +16,7 @@ import faulthandler
 import hashlib
 import signal
 import logging
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -70,14 +68,13 @@ except Exception as e:
     STACC_SDK_AVAILABLE = False
     STACC_VERSION = "0.3.0-fallback"
     MUJOCO_VERSION = None
-    PHYSICS_ENGINE = "analytic fallback kernel (no physics engine loaded)"
-    print(f"[STACC-SERVER] SDK import failed ({e}); using analytic fallback kernel.")
+    PHYSICS_ENGINE = "unavailable"
+    print(f"[STACC-SERVER] SDK import failed ({e}); robot actions unavailable.")
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("stacc.server")
 
 START_TIME = time.time()
-SIMULATION_STEPS = 0
 
 # CBF safety barrier configuration (kept from the original contract).
 CBF_BARRIER_MARGIN_MM = 45.0
@@ -89,11 +86,11 @@ OBSTACLE_POS = [0.25, 0.25, 0.10]
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-def _ee_xyz(runtime: Any) -> Dict[str, float]:
+def _ee_xyz(runtime: Any) -> Optional[Dict[str, float]]:
     """Real FK end-effector {x,y,z} + roll/pitch/yaw (degrees) for the loaded arm."""
     ee = runtime.end_effector_pose()
     if ee is None:
-        return {"x": 0.0, "y": 0.0, "z": 0.0, "roll": 0.0, "pitch": 0.0, "yaw": 0.0}
+        return None
     return {
         "x": round(ee["x"], 4),
         "y": round(ee["y"], 4),
@@ -182,7 +179,7 @@ def serialize_robot(robot: Any) -> Dict[str, Any]:
         d["origin"] = [x, y, z, d["origin"][3], d["origin"][4], d["origin"][5]]
         joints_json.append(d)
 
-    return {
+    structure = {
         "name": robot.name,
         "dof": robot.dof,
         "links": [l.to_dict() for l in robot.links],
@@ -193,20 +190,31 @@ def serialize_robot(robot: Any) -> Dict[str, Any]:
         "spawn_height": float(getattr(robot, "spawn_height", 0.0) or 0.0),
         "fixed_base": bool(getattr(robot, "fixed_base", True)),
     }
+    if hasattr(robot, "rss_arm_tip"):
+        structure["flange"] = list(robot.rss_arm_tip)
+    canonical = json.dumps(_json_safe(structure), sort_keys=True, separators=(",", ":"))
+    structure["model_id"] = hashlib.sha256(canonical.encode()).hexdigest()
+    return structure
 
 
 def live_simulate_step(req: Dict[str, Any]) -> Dict[str, Any]:
     """Command joint angles (degrees) to the live MuJoCo robot and report real state."""
-    dof = RT.robot.dof if (RT is not None and RT.robot is not None) else 6
-    joints_deg = req.get("joints", [0.0] * dof)
-    kp = float(req.get("kpGain", 120))
-    kd = float(req.get("kdGain", 25))
-
+    joints_deg = req.get("joints")
+    if not isinstance(joints_deg, list) or any(type(a) not in (int, float) for a in joints_deg):
+        raise ValueError("Expected joint angles in degrees")
+    if any(j.type not in ("continuous", "revolute") for j in RT.robot.joints):
+        raise ValueError("Only rotary joints accept angles in degrees")
+    kp = float(req.get("kpGain", RT.kp))
+    kd = float(req.get("kdGain", RT.kd))
+    if not all(math.isfinite(v) and v >= 0 for v in (kp, kd)):
+        raise ValueError("Gains must be finite and non-negative")
+    result = runtime_joint_command({"positions": [math.radians(a) for a in joints_deg]})
+    if "error" in result:
+        raise ValueError(result["error"])
     RT.set_gains(kp=kp, kd=kd)
-    RT.set_joint_positions([math.radians(float(a)) for a in joints_deg])
 
     ee = _ee_xyz(RT)
-    margin_mm, cbf_safe = _cbf_check(ee)
+    margin_mm, cbf_safe = _cbf_check(ee) if ee is not None else (None, None)
     torques = [round(float(t), 2) for t in RT.robot._state["joint_torques"]]
     loop = _loop_timing()
 
@@ -227,13 +235,41 @@ def live_simulate_step(req: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def live_ik(req: Dict[str, Any]) -> Dict[str, Any]:
-    """Real damped-least-squares IK via stacc.kinematics (honest iterations/error)."""
+    """A solved position is a command, never evidence of completed motion."""
+    from stacc.sim.arm_reach import solve, target_xyz
+
+    if not isinstance(req, dict):
+        raise ValueError("Expected a target_pos object")
+    target = target_xyz(req.get("target_pos"))
+    with RT._lock:
+        if RT.robot is None or not RT.running or RT._emergency_stopped:
+            raise RuntimeError("The live simulator is stopped")
+        if RT.engine.actual_physics_engine != "mujoco":
+            raise RuntimeError("Live arm motion requires MuJoCo")
+        if hasattr(RT.robot, "rss_arm_tip"):
+            backend = RT.engine._physics_backend
+            q, error, iterations = solve(backend.model, target, backend.data.qpos)
+            if q is None or len(backend._joint_map) != RT.robot.dof:
+                raise ValueError("Arm has no complete joint mapping")
+            angles = [float(q[backend._joint_map[i]]) for i in range(RT.robot.dof)]
+        elif getattr(RT.robot, "dh_parameters", None):
+            angles, error, iterations = _dh_solution(target)
+        else:
+            raise ValueError("Select one fixed RSS arm or the built-in arm")
+        solved = bool(error <= 0.001 and all(math.isfinite(v) for v in angles))
+        if solved:
+            RT.set_joint_positions(angles)
+        return {
+            "success": solved, "commanded": solved, "mode": "simulation",
+            "solution_joints_deg": [math.degrees(a) for a in angles] if solved else [],
+            "iterations": iterations, "error_norm_m": float(error),
+        }
+
+
+def _dh_solution(target_np):
     import numpy as np
     from stacc.kinematics.forward import end_effector_position, jacobian
     from stacc.kinematics.transforms import DH
-
-    target = [float(v) for v in req.get("target_pos", [0.35, 0.15, 0.40])]
-    target_np = np.array(target, dtype=float)
 
     dh: List[DH] = RT.robot.dh_parameters
     limits = RT.robot.joint_limits or [(lo, hi) for j in RT.robot.joints for lo, hi in [j.limits]]
@@ -255,26 +291,63 @@ def live_ik(req: Dict[str, Any]) -> Dict[str, Any]:
         for i, (lo, hi) in enumerate(limits):
             q[i] = max(lo, min(hi, q[i]))
 
-    sol_deg = [round(math.degrees(float(a)), 1) for a in q]
+    error_norm = np.linalg.norm(target_np - end_effector_position(dh, q.tolist()))
+    return q.tolist(), error_norm, iterations
 
-    RT.set_joint_positions(q.tolist())  # drive the live arm to the IK solution
 
-    return {
-        "success": error_norm <= 1e-3,
-        "solution_joints_deg": sol_deg,
-        "iterations": iterations,
-        "error_norm_m": round(error_norm, 4),
-    }
+_reach_slot = threading.BoundedSemaphore(1)
+
+
+def evaluate_reach(req):
+    """Snapshot one model under lock, then step private physics off the live loop."""
+    from stacc.sim.arm_reach import evaluate, target_xyz
+    from stacc.sim.mjcf_builder import robot_to_mjcf
+
+    if not isinstance(req, dict) or set(req) != {"target_m", "model_id"}:
+        raise ValueError("Expected model_id and target_m")
+    target = target_xyz(req["target_m"])
+    if not _reach_slot.acquire(blocking=False):
+        raise RuntimeError("Another arm comparison is running")
+    try:
+        with RT._lock:
+            robot = RT.robot
+            if robot is None or not hasattr(robot, "rss_arm_tip"):
+                raise ValueError("Load a single fixed-base RSS arm first")
+            if RT.engine.actual_physics_engine != "mujoco" or not RT.running:
+                raise RuntimeError("Arm evaluation needs a running MuJoCo simulator")
+            revision = RT.robot_revision
+            model_id = serialize_robot(robot)["model_id"]
+            if req["model_id"] != model_id:
+                raise ValueError("The active robot changed. Reload this RSS design.")
+            limits = {j.name: j.max_velocity for j in robot.joints}
+            xml = robot_to_mjcf(robot, RT.config)
+        result = evaluate(xml, limits, target)
+        if revision != RT.robot_revision:
+            raise ValueError("Robot changed during comparison. Run again.")
+        return {**result, "robot": robot.name, "model_id": model_id,
+                "robot_revision": revision, "stacc_version": STACC_VERSION}
+    finally:
+        _reach_slot.release()
 
 
 def live_tune_gains(req: Dict[str, Any]) -> Dict[str, Any]:
     """Optimal PD gains from the stiffness model, applied live to the servo."""
+    if "kp" in req or "kd" in req:
+        if any(type(req.get(k)) not in (int, float) or not math.isfinite(req[k]) or req[k] < 0
+               for k in ("kp", "kd")):
+            raise ValueError("Expected non-negative finite kp and kd")
+        RT.set_gains(kp=req["kp"], kd=req["kd"])
+        return {"kp": RT.kp, "kd": RT.kd, "mode": "simulation"}
     inertia_eff = float(req.get("inertia_eff", 0.08))
     zeta = float(req.get("damping_ratio", 0.707))
     wn = float(req.get("natural_freq_rad_s", 45.0))
+    if not all(math.isfinite(v) and v > 0 for v in (inertia_eff, zeta, wn)):
+        raise ValueError("Inertia, damping ratio and frequency must be finite and positive")
 
     kp_opt = round(inertia_eff * (wn ** 2), 1)
     kd_opt = round(2.0 * zeta * math.sqrt(kp_opt * inertia_eff), 1)
+    if not all(math.isfinite(v) for v in (kp_opt, kd_opt)) or zeta * wn <= 0:
+        raise ValueError("Controller parameters out of range")
     RT.set_gains(kp=kp_opt, kd=kd_opt)
 
     return {
@@ -902,6 +975,15 @@ def runtime_joints() -> Dict[str, Any]:
 
 
 def runtime_joint_command(req: Dict[str, Any]) -> Dict[str, Any]:
+    if RT is None:
+        return {"error": "Live runtime unavailable", "kind": "runtime"}
+    with RT._lock:
+        if isinstance(req, dict) and "robot_revision" in req and req["robot_revision"] != RT.robot_revision:
+            return {"error": "Robot changed. Refresh before commanding joints.", "kind": "input"}
+        return _joint_command_locked(req)
+
+
+def _joint_command_locked(req: Dict[str, Any]) -> Dict[str, Any]:
     """Validate complete, finite, bounded joint commands before changing runtime state."""
     rt, err = _runtime_required()
     if err:
@@ -1012,7 +1094,15 @@ def runtime_telemetry() -> Dict[str, Any]:
     rt, err = _runtime_required()
     if err:
         return err
-    return rt.snapshot()
+    with rt._lock:
+        if rt.robot is None:
+            return {"error": "No robot loaded", "kind": "runtime"}
+        snapshot = rt.snapshot()
+        if getattr(rt, "_telemetry_revision", None) != rt.robot_revision:
+            rt._telemetry_id = serialize_robot(rt.robot)["model_id"]
+            rt._telemetry_revision = rt.robot_revision
+        return {**snapshot, "engine": rt.engine.actual_physics_engine,
+                "model_id": rt._telemetry_id}
 
 
 def runtime_emergency_stop(req: Dict[str, Any]) -> Dict[str, Any]:
@@ -1089,104 +1179,6 @@ def runtime_kill() -> Dict[str, Any]:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Analytic fallback (same response shapes, no SDK)
-# ─────────────────────────────────────────────────────────────────────────────
-
-
-def compute_forward_kinematics(q_deg: List[float]) -> Dict[str, float]:
-    """Compute 6-DOF End-Effector Cartesian position (x, y, z) in meters."""
-    q_rad = [math.radians(a) for a in q_deg]
-    l1, l2, l3, l4 = 0.15, 0.35, 0.30, 0.12
-
-    q1, q2, q3, q5 = (q_rad + [0] * 6)[0], (q_rad + [0] * 6)[1], (q_rad + [0] * 6)[2], (q_rad + [0] * 6)[4]
-
-    r = l2 * math.cos(q2) + l3 * math.cos(q2 + q3) + l4 * math.cos(q2 + q3 + q5)
-    z = l1 + l2 * math.sin(q2) + l3 * math.sin(q2 + q3) + l4 * math.sin(q2 + q3 + q5)
-    x = r * math.cos(q1)
-    y = r * math.sin(q1)
-
-    return {"x": round(x, 4), "y": round(y, 4), "z": round(z, 4), "roll": 0.0, "pitch": 0.0, "yaw": 0.0}
-
-
-def compute_rnea_gravity_torques(q_deg: List[float]) -> List[float]:
-    """Analytic gravity torques (Nm) for the fallback 6-DOF arm (no SDK loaded)."""
-    q_rad = [math.radians(a) for a in q_deg]
-    masses = [3.2, 4.5, 3.1, 1.8, 1.2, 0.8]
-    g = 9.81
-
-    q2, q3 = q_rad[1], q_rad[2]
-
-    tau1 = 0.0
-    tau2 = (masses[1] * 0.175 + masses[2] * 0.35 + masses[3] * 0.35) * g * math.cos(q2)
-    tau3 = (masses[2] * 0.15 + masses[3] * 0.30) * g * math.cos(q2 + q3)
-    tau4 = 0.15 * g * math.sin(q_rad[3] if len(q_rad) > 3 else 0)
-    tau5 = 0.08 * g * math.cos(q_rad[4] if len(q_rad) > 4 else 0)
-    tau6 = 0.02 * g
-
-    return [round(abs(tau1), 2), round(abs(tau2), 2), round(abs(tau3), 2),
-            round(abs(tau4), 2), round(abs(tau5), 2), round(abs(tau6), 2)]
-
-
-def fallback_simulate_step(req: Dict[str, Any]) -> Dict[str, Any]:
-    global SIMULATION_STEPS
-    t0 = time.perf_counter()
-    SIMULATION_STEPS += 1
-    joints = req.get("joints", [0, 0, 0, 0, 0, 0])
-    ee = compute_forward_kinematics(joints)
-    margin_mm, cbf_safe = _cbf_check(ee)
-    return {
-        "step": SIMULATION_STEPS,
-        "dt": 0.001,
-        "frequency_hz": 1000,
-        "end_effector": ee,
-        "torques_nm": compute_rnea_gravity_torques(joints),
-        "cbf_margin_mm": margin_mm,
-        "cbf_safe": cbf_safe,
-        "shm_status": _shm_status(),
-        "engine": "analytic_fallback",
-        # No physics engine in this analytic fallback to derive real energy
-        # from — 0.0 is the honest "not available" value here, not a guess.
-        "energy_j": 0.0,
-        "step_time_ms": round((time.perf_counter() - t0) * 1000.0, 4),
-    }
-
-
-def fallback_ik(req: Dict[str, Any]) -> Dict[str, Any]:
-    target_pos = req.get("target_pos", [0.35, 0.15, 0.40])
-    x, y, z = target_pos[0], target_pos[1], target_pos[2]
-    q1 = math.degrees(math.atan2(y, x))
-    r = math.sqrt(x**2 + y**2)
-    q2 = math.degrees(math.atan2(z - 0.15, r)) + 15.0
-    q3 = -45.0
-    q4, q5, q6 = 0.0, 30.0, 0.0
-    return {
-        "success": True,
-        "solution_joints_deg": [round(q1, 1), round(q2, 1), round(q3, 1),
-                                round(q4, 1), round(q5, 1), round(q6, 1)],
-        "iterations": 8,
-        "error_norm_m": 0.0004,
-    }
-
-
-def fallback_tune_gains(req: Dict[str, Any]) -> Dict[str, Any]:
-    inertia_eff = float(req.get("inertia_eff", 0.08))
-    zeta = float(req.get("damping_ratio", 0.707))
-    wn = float(req.get("natural_freq_rad_s", 45.0))
-    kp_opt = round(inertia_eff * (wn ** 2), 1)
-    kd_opt = round(2.0 * zeta * math.sqrt(kp_opt * inertia_eff), 1)
-    return {
-        "kp_optimal": kp_opt,
-        "kd_optimal": kd_opt,
-        "damping_ratio": zeta,
-        "natural_freq": wn,
-        "settling_time_s": round(4.0 / (zeta * wn), 3),
-    }
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# HTTP handler
-# ─────────────────────────────────────────────────────────────────────────────
-
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1310,7 +1302,7 @@ class STACCRequestHandler(BaseHTTPRequestHandler):
         if not self._guard():
             return
         if self.path == "/v1/system/status" or self.path == "/health":
-            total_steps = (RT.engine.state.step if RT is not None else SIMULATION_STEPS)
+            total_steps = RT.engine.state.step if RT is not None and RT.engine is not None else None
             self._send_json(200, {
                 "status": "online",
                 "platform": "STACC Universal Robotics Platform",
@@ -1320,7 +1312,7 @@ class STACCRequestHandler(BaseHTTPRequestHandler):
                 "control_loop_hz": (round(1.0 / RT.config.timestep, 1) if RT else None),
                 "physics_engine": PHYSICS_ENGINE,
                 "mujoco_version": MUJOCO_VERSION,
-                "live_runtime": RT is not None,
+                "live_runtime": RT is not None and RT.running,
                 "loop": _loop_timing(),
                 "cbf_barrier_margin_mm": CBF_BARRIER_MARGIN_MM,
                 "shm_status": _shm_status(),
@@ -1361,16 +1353,30 @@ class STACCRequestHandler(BaseHTTPRequestHandler):
         body = self.rfile.read(content_length).decode("utf-8")
         req_data = json.loads(body) if body else {}
 
-        if self.path == "/v1/robot/simulate_step":
-            result = live_simulate_step(req_data) if RT else fallback_simulate_step(req_data)
-            self._send_json(200, result)
-
-        elif self.path == "/v1/robot/ik":
-            result = live_ik(req_data) if RT else fallback_ik(req_data)
-            self._send_json(200, result)
-
-        elif self.path == "/v1/robot/tune_gains":
-            result = live_tune_gains(req_data) if RT else fallback_tune_gains(req_data)
+        robot_actions = {
+            "/v1/robot/simulate_step": live_simulate_step,
+            "/v1/robot/ik": live_ik,
+            "/v1/robot/tune_gains": live_tune_gains,
+            "/v1/robot/evaluate_reach": evaluate_reach,
+        }
+        if self.path in robot_actions:
+            try:
+                if RT is None:
+                    raise RuntimeError("STACC simulation unavailable")
+                if not isinstance(req_data, dict):
+                    raise ValueError("Expected a JSON object")
+                action = robot_actions[self.path]
+                if action is evaluate_reach:
+                    result = action(req_data)
+                else:
+                    with RT._lock:
+                        if not RT.running or RT.robot is None or RT.engine.actual_physics_engine != "mujoco":
+                            raise RuntimeError("This action requires a running MuJoCo simulation")
+                        result = action(req_data)
+            except (ValueError, TypeError, OverflowError) as exc:
+                return self._send_json(400, {"error": str(exc), "success": False})
+            except (RuntimeError, ImportError) as exc:
+                return self._send_json(503, {"error": str(exc), "success": False})
             self._send_json(200, result)
 
         elif self.path in ("/v1/model/inspect", "/v1/model/convert", "/v1/robot/load_model", "/v1/rss/bom", "/v1/rss/ros2_package", "/v1/rss/compile", "/v1/rss/codegen", "/v1/hal/upload_command"):
@@ -1430,12 +1436,12 @@ def run_server(port: int = 8766, max_port_attempts: int = 10):
                 raise
             continue
     assert httpd is not None
-    port = bound_port
+    port = httpd.server_port  # Includes the ephemeral port selected for port=0.
     global SERVER_PORT
     SERVER_PORT = port
     label = (
         f"Live SDK runtime ({RT.robot.name}, {RT.engine._physics_backend.__class__.__name__})"
-        if RT is not None else "analytic fallback kernel"
+        if RT is not None else "robot actions unavailable"
     )
     print(f"🚀 [STACC-SERVER] STACC Universal Robotics & MuJoCo Daemon listening on http://127.0.0.1:{port}")
     print(f"🤖 [STACC-SERVER] Platform: STACC v{STACC_VERSION} | control loop target {round(1.0 / RT.config.timestep) if RT is not None else 'n/a'} Hz | {label}")

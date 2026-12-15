@@ -955,9 +955,15 @@ class StaccRuntime:
         return info
 
     def end_effector_pose(self) -> Optional[Dict[str, float]]:
-        """FK of the end effector as {x,y,z,roll,pitch,yaw} (radians), if the robot has DH."""
+        """World pose of the RSS flange or the built-in arm's DH frame, in SI."""
         if self.robot is None:
             return None
+        if hasattr(self.robot, "rss_arm_tip"):
+            with self._lock:
+                backend = getattr(self.engine, "_physics_backend", None)
+                if not hasattr(backend, "flange_pose"):
+                    return None
+                return backend.flange_pose()
         q = list(self.robot.get_joint_positions())
         dh_params = getattr(self.robot, "dh_parameters", None)
         if not dh_params:
