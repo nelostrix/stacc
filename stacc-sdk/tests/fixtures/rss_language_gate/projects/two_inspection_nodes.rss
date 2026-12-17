@@ -1,0 +1,19 @@
+// Two instances of a local inspection node placed in a shared workspace.
+// Network communication and coordination policies are outside this assembly.
+rss_version: "2.0";
+robot inspection_node {
+    link chassis { mass: 2kg; }
+    frame camera_mount { parent: chassis; origin: [0mm, 0mm, 80mm, 0deg, 0deg, 0deg]; }
+    sensors { camera local_camera { frame: camera_mount; } }
+}
+robot inspection_team {
+    project_assembly team {
+        robot_instance node_a { robot: inspection_node; }
+        robot_instance node_b { robot: inspection_node; }
+        shared_frame station { parent: world; origin: [0mm, 0mm, 0mm, 0deg, 0deg, 0deg]; }
+        attachment_point mount_a { instance: node_a; frame: chassis; }
+        attachment_point mount_b { instance: node_b; frame: chassis; }
+        assembly_connection place_a { parent: station; child: mount_a; origin: [0mm, 0mm, 0mm, 0deg, 0deg, 0deg]; }
+        assembly_connection place_b { parent: station; child: mount_b; origin: [500mm, 0mm, 0mm, 0deg, 0deg, 0deg]; }
+    }
+}

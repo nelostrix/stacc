@@ -1,0 +1,23 @@
+// Two four-bar loops share a ground link. A gear couples their input joints.
+// Closure geometry and constraint feasibility require a separate solver.
+rss_version: "2.0";
+robot paired_linkage {
+    link ground { mass: 5kg; }
+    link crank_a { mass: 0.4kg; }
+    link coupler_a { mass: 0.6kg; }
+    link rocker_a { mass: 0.5kg; }
+    link crank_b { mass: 0.4kg; }
+    link coupler_b { mass: 0.6kg; }
+    link rocker_b { mass: 0.5kg; }
+    joint input_a { parent: ground; child: crank_a; type: revolute; axis: z; limits: [-90deg, 90deg]; }
+    joint elbow_a { parent: crank_a; child: coupler_a; type: revolute; axis: z; origin: [120mm, 0mm, 0mm, 0deg, 0deg, 0deg]; }
+    joint output_a { parent: coupler_a; child: rocker_a; type: revolute; axis: z; origin: [240mm, 0mm, 0mm, 0deg, 0deg, 0deg]; }
+    joint closure_a { parent: rocker_a; child: ground; type: revolute; axis: z; origin: [160mm, 0mm, 0mm, 0deg, 0deg, 0deg]; }
+    joint input_b { parent: ground; child: crank_b; type: revolute; axis: z; limits: [-90deg, 90deg]; origin: [0mm, 200mm, 0mm, 0deg, 0deg, 0deg]; }
+    joint elbow_b { parent: crank_b; child: coupler_b; type: revolute; axis: z; origin: [120mm, 0mm, 0mm, 0deg, 0deg, 0deg]; }
+    joint output_b { parent: coupler_b; child: rocker_b; type: revolute; axis: z; origin: [240mm, 0mm, 0mm, 0deg, 0deg, 0deg]; }
+    joint closure_b { parent: rocker_b; child: ground; type: revolute; axis: z; origin: [160mm, 200mm, 0mm, 0deg, 0deg, 0deg]; }
+    loop_constraint loop_a { joints: [input_a, elbow_a, output_a, closure_a]; }
+    loop_constraint loop_b { joints: [input_b, elbow_b, output_b, closure_b]; }
+    gear_constraint synchronizer { joints: [input_a, input_b]; ratio: -1; }
+}

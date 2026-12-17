@@ -24,28 +24,35 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from stacc.core.link import Geometry, Inertia, Link
 from stacc.core.joint import Joint
 from stacc.core.robot_base import Robot
-from stacc.rss.ast_nodes import Block, ComponentDef, Document, NumberValue, RobotDef, Value, VarRef
-from stacc.rss.errors import RSSCompileError
+from stacc.rss.ast_nodes import (
+    Block, ComponentDef, Document, Expression, FunctionCall, IdentifierValue, NumberValue, RobotDef,
+    Value, VarRef,
+)
+from stacc.rss.errors import RSSCompileError, RSSSyntaxError
+from stacc.rss.versions import LEGACY_VERSION, require_matching_version, require_runtime_version
 from stacc.rss.parser import parse
+from stacc.rss.units import (
+    ANGLE, ANGULAR_SPEED, CURRENT, DIMENSIONLESS, FORCE, LENGTH, LINEAR_SPEED, MASS, Quantity,
+    MASS_MOMENT_OF_INERTIA, TORQUE, UnitError, quantity, require_dimension,
+)
 
 ROOT_BLOCK_NAMES = {"body", "chassis"}
 LIMB_BLOCK_NAMES = {"arm", "leg", "wheel", "gripper", "head", "rotor"}
 CONTAINER_BLOCK_NAMES = {"actuators"}
 SENSOR_CONTAINER_NAMES = {"sensors"}
 APPEARANCE_CONTAINER_NAMES = {"appearance", "style"}
+EXPLICIT_TREE_BLOCK_NAMES = {"link", "joint", "actuator", "frame"}
 KNOWN_GEOMETRY_SHAPES = {"box", "cylinder", "sphere", "mesh"}
 MOBILE_SHAPES = {"differential-drive", "ackermann", "mecanum", "omni", "omnidirectional"}
 
-_LENGTH_TO_M = {"mm": 0.001, "cm": 0.01, "m": 1.0}
-_MASS_TO_KG = {"g": 0.001, "kg": 1.0}
-_ANGLE_TO_RAD = {"deg": math.pi / 180.0, "rad": 1.0}
+SUPPORTED_RSS_VERSION = LEGACY_VERSION
 
 
 @dataclass
@@ -81,26 +88,53 @@ class SensorSpec:
     def read(self) -> None:  # pragma: no cover - inert stub
         return None
 
+    def to_dict(self) -> Dict[str, Any]:
+        """Serialize inert generic sensors without pretending they are live drivers."""
+        return {
+            "name": self.name,
+            "type": self.kind,
+            "kind": self.kind,
+            "label": self.label,
+            "properties": dict(self.properties),
+            "enabled": self.enabled,
+            "mount": getattr(self, "_mount_position", None),
+        }
+
     def __repr__(self) -> str:  # pragma: no cover - cosmetic
         return f"SensorSpec(kind={self.kind!r}, label={self.label!r})"
 
 
 def normalize(value: Value) -> Any:
     """Convert a parsed Value into plain Python data, normalizing units to SI."""
+    if isinstance(value, Quantity):
+        return value.magnitude
     if isinstance(value, NumberValue):
         if value.unit is None:
             return value.value
-        if value.unit in _LENGTH_TO_M:
-            return value.value * _LENGTH_TO_M[value.unit]
-        if value.unit in _MASS_TO_KG:
-            return value.value * _MASS_TO_KG[value.unit]
-        if value.unit in _ANGLE_TO_RAD:
-            return value.value * _ANGLE_TO_RAD[value.unit]
-        # m/s, deg/s, rad/s, or an unrecognized unit — pass the number through
-        return value.value
+        return quantity(value.value, value.unit).magnitude
     if isinstance(value, list):
         return [normalize(v) for v in value]
+    if isinstance(value, IdentifierValue):
+        return str(value)
     return value  # already a plain str
+
+
+def _assert_dimension(raw: Any, expected: Tuple[int, int, int, int, int, int], message: str) -> None:
+    """Apply the shared RSS dimensional registry to one numeric literal.
+
+    Bare values remain accepted in RSS 1.0 for compatibility. RSS 2.0 will
+    make unit requirements explicit per field in its typed schema.
+    """
+    if isinstance(raw, Quantity):
+        if raw.dimension == expected or raw.dimension == DIMENSIONLESS:
+            return
+        raise RSSCompileError(message)
+    if not isinstance(raw, NumberValue):
+        return
+    try:
+        require_dimension(raw.value, raw.unit, expected, field="RSS property", allow_unitless=True)
+    except UnitError as exc:
+        raise RSSCompileError(message) from exc
 
 
 # A small, deliberately non-exhaustive set of CSS-style named colors —
@@ -204,8 +238,12 @@ def _apply_visual_properties(geo: Geometry, props: Dict[str, Any]) -> None:
 
 
 def _load_external_component(
-    ref: str, search_paths: List[Path], file_cache: Dict[str, Document]
-) -> Tuple[ComponentDef, Dict[str, ComponentDef]]:
+    ref: str,
+    search_paths: List[Path],
+    file_cache: Dict[str, Document],
+    *,
+    expected_format_version: str = SUPPORTED_RSS_VERSION,
+) -> Tuple[ComponentDef, Dict[str, ComponentDef], Path]:
     """Resolve a cross-file `use "path/to/library.rss:component-name";`
     reference. `path/to/library.rss` is looked up relative to each of
     `search_paths` in order (typically: the directory of the .rss file
@@ -213,13 +251,14 @@ def _load_external_component(
     the actual "import a stylesheet from elsewhere" behavior; a bare `use
     name;` only ever sees components defined in the same file.
     """
-    if ":" not in ref:
+    from stacc.rss.dependencies import split_component_reference
+    try:
+        file_part, comp_name = split_component_reference(ref)
+    except ValueError:
         raise RSSCompileError(
             f"unknown component '{ref}' (referenced via 'use'); for a cross-file "
             f"reference use 'use \"path/to/file.rss:component-name\";'"
         )
-    file_part, comp_name = ref.rsplit(":", 1)
-
     resolved_path = None
     for base in search_paths:
         candidate = Path(base) / file_part
@@ -234,12 +273,19 @@ def _load_external_component(
 
     cache_key = str(resolved_path.resolve())
     if cache_key not in file_cache:
-        file_cache[cache_key] = parse(resolved_path.read_text())
+        try:
+            file_cache[cache_key] = parse(resolved_path.read_text(), source_name=str(resolved_path))
+        except RSSSyntaxError:
+            # Keep the imported file's coordinates and source line intact.
+            raise
     doc = file_cache[cache_key]
+
+    require_matching_version(doc.format_version, expected_format_version,
+                             span=doc.version_span or doc.span, context=str(resolved_path))
 
     if comp_name not in doc.components:
         raise RSSCompileError(f"component '{comp_name}' not found in {resolved_path}")
-    return doc.components[comp_name], doc.components
+    return doc.components[comp_name], doc.components, resolved_path.resolve()
 
 
 def _resolve_component(
@@ -248,23 +294,76 @@ def _resolve_component(
     seen: FrozenSet[str],
     search_paths: List[Path],
     file_cache: Dict[str, Document],
+    expected_format_version: str = SUPPORTED_RSS_VERSION,
+    *,
+    dependency_resolver=None,
+    source_name=None,
+    use_span=None,
 ) -> Block:
+    if dependency_resolver is not None:
+        definition, scope, paths, identity = dependency_resolver.resolve(
+            name, components, search_paths, source=source_name, span=use_span,
+            expected_version=expected_format_version,
+        )
+        if identity in seen:
+            raise RSSCompileError(f"cyclic component reference involving '{name}'", span=use_span)
+        return _resolve_block_uses(
+            definition.block, dict(scope), seen | {identity}, list(paths), file_cache,
+            expected_format_version=expected_format_version, dependency_resolver=dependency_resolver,
+        )
+    # Non-workspace validation must apply the same component release contract
+    # as workspace resolution, without inventing a filesystem lock.
+    from stacc.rss.dependencies import _require_component_version, _version
+    requirement = ""
+    if "@" in name:
+        name, requirement = name.rsplit("@", 1)
+        if not name or not requirement:
+            raise RSSCompileError("invalid component version constraint", span=use_span)
+
+    def component_body(definition):
+        block = definition.block
+        if expected_format_version == "1.0" and not requirement:
+            return block
+        version = block.properties.get("component_version", "")
+        try:
+            if "component_version" in block.properties:
+                _version(version)
+            _require_component_version(version, requirement)
+        except ValueError as exc:
+            raise RSSCompileError(f"component {name!r}: {exc}", span=use_span or block.span) from exc
+        if "component_version" not in block.properties:
+            return block
+        return replace(block,
+            properties={k: v for k, v in block.properties.items() if k != "component_version"},
+            property_spans={k: v for k, v in block.property_spans.items() if k != "component_version"},
+            value_spans={k: v for k, v in block.value_spans.items() if k != "component_version"})
     if name in components:
         if name in seen:
-            raise RSSCompileError(f"cyclic component reference involving '{name}'")
+            raise RSSCompileError(f"cyclic component reference involving '{name}'", span=use_span)
         return _resolve_block_uses(
-            components[name].block, components, seen | {name}, search_paths, file_cache
+            component_body(components[name]), components, seen | {name}, search_paths, file_cache,
+            expected_format_version=expected_format_version,
         )
 
     if ":" in name and search_paths:
-        comp_def, ext_components = _load_external_component(name, search_paths, file_cache)
+        try:
+            comp_def, ext_components, component_path = _load_external_component(
+                name, search_paths, file_cache,
+                expected_format_version=expected_format_version,
+            )
+        except RSSCompileError as exc:
+            if exc.span is not None:
+                raise
+            raise RSSCompileError(exc.message, span=use_span) from exc
         if name in seen:
-            raise RSSCompileError(f"cyclic component reference involving '{name}'")
+            raise RSSCompileError(f"cyclic component reference involving '{name}'", span=use_span)
         return _resolve_block_uses(
-            comp_def.block, ext_components, seen | {name}, search_paths, file_cache
+            component_body(comp_def), ext_components, seen | {name},
+            [component_path.parent, *search_paths], file_cache,
+            expected_format_version=expected_format_version,
         )
 
-    raise RSSCompileError(f"unknown component '{name}' (referenced via 'use')")
+    raise RSSCompileError(f"unknown component '{name}' (referenced via 'use')", span=use_span)
 
 
 def _resolve_block_uses(
@@ -273,22 +372,82 @@ def _resolve_block_uses(
     seen: FrozenSet[str],
     search_paths: List[Path],
     file_cache: Dict[str, Document],
+    *,
+    expected_format_version: str = SUPPORTED_RSS_VERSION,
+    dependency_resolver=None,
 ) -> Block:
     """Merge `use` directives: a used component's properties become defaults
     (the block's own properties win), and its child blocks are prepended.
     Applied recursively at every nesting depth.
     """
     merged_properties = dict(block.properties)
+    merged_property_spans = dict(block.property_spans)
+    merged_value_spans = dict(block.value_spans)
+    merged_var_decls: Dict[str, Any] = {}
+    merged_var_spans: Dict[str, Any] = {}
     merged_children = list(block.children)
+    property_providers = {}
+    parameter_providers = {}
 
-    for used_name in block.uses:
-        used_block = _resolve_component(used_name, components, seen, search_paths, file_cache)
+    for index, used_name in enumerate(block.uses):
+        try:
+            used_block = _resolve_component(
+                used_name, components, seen, search_paths, file_cache,
+                expected_format_version=expected_format_version,
+                dependency_resolver=dependency_resolver,
+                source_name=block.span.source_name if block.span else None,
+                use_span=block.use_spans[index] if index < len(block.use_spans) else block.span,
+            )
+        except RSSCompileError as exc:
+            span = block.use_spans[index] if index < len(block.use_spans) else block.span
+            if exc.span is None:
+                raise type(exc)(exc.message, span=span) from exc
+            exc.import_span = span
+            raise
         for k, v in used_block.properties.items():
-            merged_properties.setdefault(k, v)
+            if (dependency_resolver is not None or expected_format_version == "2.0") and k not in block.properties and k in property_providers:
+                raise RSSCompileError(
+                    f"component property {k!r} is supplied by both {property_providers[k]!r} "
+                    f"and {used_name!r}; override it explicitly in the consuming block",
+                    span=block.use_spans[index] if index < len(block.use_spans) else block.span,
+                )
+            property_providers[k] = used_name
+            if k not in merged_properties:
+                merged_properties[k] = v
+                if k in used_block.property_spans:
+                    merged_property_spans[k] = used_block.property_spans[k]
+                if k in used_block.value_spans:
+                    merged_value_spans[k] = used_block.value_spans[k]
+        for name, value in used_block.var_decls.items():
+            if (dependency_resolver is not None or expected_format_version == "2.0") and name not in block.var_decls and name in parameter_providers:
+                raise RSSCompileError(
+                    f"component parameter {name!r} is supplied by both {parameter_providers[name]!r} "
+                    f"and {used_name!r}; override it explicitly in the consuming block",
+                    span=block.use_spans[index] if index < len(block.use_spans) else block.span,
+                )
+            parameter_providers[name] = used_name
+            # Component declarations establish defaults. If two components
+            # provide the same parameter, the first `use` wins; the consuming
+            # block's declarations below always override both.
+            if name not in merged_var_decls:
+                merged_var_decls[name] = value
+                if name in used_block.var_spans:
+                    merged_var_spans[name] = used_block.var_spans[name]
         merged_children = list(used_block.children) + merged_children
 
+    # Add local variables after component defaults so local declarations can
+    # refer to component parameters and still override a same-named default.
+    for name, value in block.var_decls.items():
+        merged_var_decls[name] = value
+        if name in block.var_spans:
+            merged_var_spans[name] = block.var_spans[name]
+
     resolved_children = [
-        _resolve_block_uses(c, components, seen, search_paths, file_cache)
+        _resolve_block_uses(
+            c, components, seen, search_paths, file_cache,
+            expected_format_version=expected_format_version,
+            dependency_resolver=dependency_resolver,
+        )
         for c in merged_children
     ]
     return Block(
@@ -298,7 +457,40 @@ def _resolve_block_uses(
         children=resolved_children,
         uses=[],
         selector=block.selector,
-        var_decls=dict(block.var_decls),
+        var_decls=merged_var_decls,
+        span=block.span,
+        property_spans=merged_property_spans,
+        use_spans=[],
+        var_spans=merged_var_spans,
+        value_spans=merged_value_spans,
+        label_span=block.label_span,
+    )
+
+
+def _resolve_vars_in_block(block: Block, inherited: Dict[str, Any]) -> Block:
+    """Resolve scoped custom properties throughout a model block tree.
+
+    Component `use` expansion happens first, so the consuming block can
+    override component defaults. Style/appearance variables keep their
+    existing CSS-like cascade and are resolved by `_apply_style_rules`.
+    """
+    if block.name in APPEARANCE_CONTAINER_NAMES:
+        return block
+
+    scope = dict(inherited)
+    for name, raw_value in block.var_decls.items():
+        scope[name] = _resolve_vars(raw_value, scope)
+
+    properties = {
+        name: _resolve_vars(value, scope)
+        for name, value in block.properties.items()
+    }
+    children = [_resolve_vars_in_block(child, scope) for child in block.children]
+    return replace(
+        block,
+        properties=properties,
+        children=children,
+        var_decls={name: scope[name] for name in block.var_decls},
     )
 
 
@@ -343,6 +535,8 @@ def _block_to_geometry(block: Block, default_length: Optional[float] = None) -> 
     dims = _prop(block, "dimensions")
     radius = _prop(block, "radius")
     length = _prop(block, "length")
+    mesh_path = _prop(block, "mesh_path")
+    mesh_scale = _prop(block, "mesh_scale")
 
     if shape in KNOWN_GEOMETRY_SHAPES:
         geom_shape = shape
@@ -362,6 +556,10 @@ def _block_to_geometry(block: Block, default_length: Optional[float] = None) -> 
         kwargs["length"] = length if length is not None else (default_length or 0.1)
     if geom_shape == "sphere" and radius is not None:
         kwargs["radius"] = radius
+    if geom_shape == "mesh":
+        kwargs["mesh_path"] = mesh_path
+        if isinstance(mesh_scale, list) and len(mesh_scale) == 3:
+            kwargs["mesh_scale"] = mesh_scale
 
     geometry = Geometry(shape=geom_shape, **kwargs)
     _apply_visual_properties(geometry, _block_metadata(block))
@@ -394,6 +592,532 @@ def _block_to_link(block: Block, name: str, default_length: Optional[float] = No
     geometry = _block_to_geometry(block, default_length=default_length)
     inertia = _inertia_for_geometry(float(mass), geometry)
     return Link(name=name, mass=float(mass), inertia=inertia, visual=geometry, collision=geometry)
+
+
+def _required_block_name(block: Block, kind: str) -> str:
+    name = block.label or _prop(block, "name")
+    if not isinstance(name, str) or not name.strip():
+        raise RSSCompileError(f"explicit {kind} block needs a label or a non-empty name property")
+    return name.strip()
+
+
+def _six_vector(block: Block, key: str, default: Optional[List[float]] = None) -> List[float]:
+    raw = block.properties.get(key)
+    value = _prop(block, key)
+    if value is None and default is not None:
+        return list(default)
+    if not isinstance(value, list) or len(value) != 6 or not all(
+        isinstance(item, (int, float)) and math.isfinite(float(item)) for item in value
+    ):
+        raise RSSCompileError(f"'{key}' must be a six-value pose [x, y, z, roll, pitch, yaw]")
+    if isinstance(raw, list):
+        for index, item in enumerate(raw):
+            expected = LENGTH if index < 3 else ANGLE
+            dimension_name = "length" if index < 3 else "angle"
+            _assert_dimension(
+                item, expected,
+                f"'{key}' value {index + 1} must use a {dimension_name} unit",
+            )
+    return [float(item) for item in value]
+
+
+def _validate_explicit_properties(block: Block, allowed: set, context: str) -> None:
+    unknown = sorted(set(block.properties) - allowed)
+    if unknown:
+        raise RSSCompileError(
+            f"{context} has unsupported propert{'y' if len(unknown) == 1 else 'ies'}: "
+            + ", ".join(unknown)
+        )
+
+
+def _explicit_geometry(block: Block) -> Geometry:
+    _validate_explicit_properties(
+        block,
+        {
+            "shape", "dimensions", "radius", "length", "mesh_path", "mesh_scale", "origin",
+            "material", "color", "metallic", "roughness", "emission", "transparency", "opacity",
+        },
+        f"{block.name} geometry",
+    )
+    if block.children:
+        raise RSSCompileError(f"{block.name} geometry does not support nested blocks yet")
+    shape = _prop(block, "shape")
+    if not isinstance(shape, str) or shape not in KNOWN_GEOMETRY_SHAPES:
+        raise RSSCompileError("explicit geometry requires shape box, cylinder, sphere or mesh")
+    raw_dims = block.properties.get("dimensions")
+    raw_radius = block.properties.get("radius")
+    raw_length = block.properties.get("length")
+    for key, raw_value in (("dimensions", raw_dims), ("radius", raw_radius), ("length", raw_length)):
+        _assert_dimension(raw_value, LENGTH, f"geometry '{key}' must use a length unit")
+        if isinstance(raw_value, list):
+            for item in raw_value:
+                _assert_dimension(item, LENGTH, f"geometry '{key}' must use length units")
+    if shape == "box":
+        dimensions = _prop(block, "dimensions")
+        if not isinstance(dimensions, list) or len(dimensions) != 3 or not all(
+            isinstance(value, (int, float)) and math.isfinite(float(value)) for value in dimensions
+        ):
+            raise RSSCompileError("box geometry requires three 'dimensions'")
+        if any(float(value) <= 0 for value in dimensions):
+            raise RSSCompileError("box dimensions must be positive")
+    if shape in {"cylinder", "sphere"}:
+        radius = _prop(block, "radius")
+        if not isinstance(radius, (int, float)) or not math.isfinite(float(radius)) or float(radius) <= 0:
+            raise RSSCompileError(f"{shape} geometry requires a positive radius")
+    if shape == "cylinder":
+        length = _prop(block, "length")
+        if not isinstance(length, (int, float)) or not math.isfinite(float(length)) or float(length) <= 0:
+            raise RSSCompileError("cylinder geometry requires a positive length")
+    geometry = _block_to_geometry(block)
+    geometry.origin = _six_vector(block, "origin", [0.0] * 6)
+    if geometry.shape == "mesh":
+        mesh_path = _prop(block, "mesh_path")
+        if not isinstance(mesh_path, str) or not mesh_path.strip():
+            raise RSSCompileError("mesh geometry requires a non-empty 'mesh_path'")
+        geometry.mesh_path = mesh_path
+        mesh_scale = _prop(block, "mesh_scale")
+        if mesh_scale is not None:
+            raw_scale = block.properties.get("mesh_scale")
+            if isinstance(raw_scale, list) and any(
+                isinstance(item, NumberValue) and item.unit is not None for item in raw_scale
+            ):
+                raise RSSCompileError("'mesh_scale' is dimensionless and cannot have units")
+            if not isinstance(mesh_scale, list) or len(mesh_scale) != 3 or not all(
+                isinstance(item, (int, float)) and math.isfinite(float(item)) and float(item) > 0
+                for item in mesh_scale
+            ):
+                raise RSSCompileError("'mesh_scale' must contain three positive numbers")
+            geometry.mesh_scale = [float(item) for item in mesh_scale]
+    if geometry.shape == "box" and (
+        not geometry.size
+        or any(not math.isfinite(float(v)) or float(v) <= 0 for v in geometry.size)
+    ):
+        raise RSSCompileError("box geometry requires three positive 'dimensions'")
+    if geometry.shape in {"cylinder", "sphere"} and (
+        not math.isfinite(float(geometry.radius)) or float(geometry.radius) <= 0
+    ):
+        raise RSSCompileError(f"{geometry.shape} geometry requires a positive radius")
+    if geometry.shape == "cylinder" and (
+        not math.isfinite(float(geometry.length)) or float(geometry.length) <= 0
+    ):
+        raise RSSCompileError("cylinder geometry requires a positive length")
+    return geometry
+
+
+def _explicit_link(block: Block) -> Link:
+    name = _required_block_name(block, "link")
+    _validate_explicit_properties(
+        block,
+        {
+            "name", "class", "classes", "mass", "origin", "shape", "dimensions", "radius", "length",
+            "mesh_path", "mesh_scale", "material", "color", "metallic", "roughness", "emission",
+            "transparency", "opacity",
+        },
+        f"link '{name}'",
+    )
+    unsupported_children = sorted({child.name for child in block.children} - {"visual", "collision", "inertia"})
+    if unsupported_children:
+        raise RSSCompileError(f"link '{name}' has unsupported child blocks: " + ", ".join(unsupported_children))
+    for child_name in ("visual", "collision", "inertia"):
+        if len(block.children_named(child_name)) > 1:
+            raise RSSCompileError(f"link '{name}' may declare at most one '{child_name}' block")
+    raw_mass = block.properties.get("mass")
+    _assert_dimension(raw_mass, MASS, f"link '{name}' mass must use a mass unit")
+    mass = _prop(block, "mass")
+    if not isinstance(mass, (int, float)) or not math.isfinite(float(mass)) or float(mass) <= 0:
+        raise RSSCompileError(f"link '{name}' requires a positive finite mass")
+
+    visual_block = block.child("visual")
+    collision_block = block.child("collision")
+    shorthand_geometry = visual_block is None and collision_block is None and _prop(block, "shape") is not None
+    # Link fields and children belong to the link. Pass only geometry fields to
+    # the geometry validator when using the legacy inline spelling.
+    if shorthand_geometry:
+        geometry_keys = {"shape", "dimensions", "radius", "length", "mesh_path", "mesh_scale", "origin",
+                         "material", "color", "metallic", "roughness", "emission", "transparency", "opacity"}
+        visual_block = Block(name="visual", properties={k: v for k, v in block.properties.items() if k in geometry_keys})
+    visual = _explicit_geometry(visual_block) if visual_block else None
+    collision = _explicit_geometry(collision_block) if collision_block else visual
+
+    inertia_block = block.child("inertia")
+    if inertia_block is not None:
+        _validate_explicit_properties(
+            inertia_block,
+            {"ixx", "iyy", "izz", "ixy", "ixz", "iyz"},
+            f"link '{name}' inertia",
+        )
+        if inertia_block.children:
+            raise RSSCompileError(f"link '{name}' inertia block does not support nested blocks")
+        inertia_values: Dict[str, float] = {}
+        for key in ("ixx", "iyy", "izz", "ixy", "ixz", "iyz"):
+            raw_value = inertia_block.properties.get(key)
+            _assert_dimension(
+                raw_value, MASS_MOMENT_OF_INERTIA,
+                f"link '{name}' inertia '{key}' must use an inertia unit such as kgm2",
+            )
+            value = _prop(inertia_block, key, 0.0)
+            if not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+                raise RSSCompileError(f"link '{name}' inertia '{key}' must be a finite SI value")
+            inertia_values[key] = float(value)
+        if any(inertia_values[key] <= 0 for key in ("ixx", "iyy", "izz")):
+            raise RSSCompileError(f"link '{name}' inertia diagonal must be positive")
+        ixx, iyy, izz = (inertia_values[key] for key in ("ixx", "iyy", "izz"))
+        ixy, ixz, iyz = (inertia_values[key] for key in ("ixy", "ixz", "iyz"))
+        minor2 = ixx * iyy - ixy * ixy
+        determinant = ixx * (iyy * izz - iyz * iyz) - ixy * (ixy * izz - iyz * ixz) + ixz * (ixy * iyz - iyy * ixz)
+        if minor2 <= 0 or determinant <= 0:
+            raise RSSCompileError(f"link '{name}' inertia tensor must be positive definite")
+        inertia = Inertia(**inertia_values)
+    elif visual is not None:
+        inertia = _inertia_for_geometry(float(mass), visual)
+    else:
+        raise RSSCompileError(f"link '{name}' requires an 'inertia' block or visual geometry")
+
+    return Link(
+        name=name,
+        mass=float(mass),
+        inertia=inertia,
+        visual=visual,
+        collision=collision,
+        origin=_six_vector(block, "origin", [0.0] * 6),
+    )
+
+
+def _explicit_joint(block: Block) -> Joint:
+    name = _required_block_name(block, "joint")
+    _validate_explicit_properties(
+        block,
+        {
+            "name", "parent", "child", "type", "axis", "limits", "origin", "max_velocity", "velocity",
+            "max_effort", "effort", "damping", "friction",
+        },
+        f"joint '{name}'",
+    )
+    if block.children:
+        raise RSSCompileError(f"joint '{name}' does not support nested blocks yet")
+    parent = _prop(block, "parent")
+    child = _prop(block, "child")
+    joint_type = _prop(block, "type")
+    if not isinstance(parent, str) or not isinstance(child, str):
+        raise RSSCompileError(f"joint '{name}' requires 'parent' and 'child' link names")
+    if joint_type not in Joint.VALID_TYPES:
+        raise RSSCompileError(
+            f"joint '{name}' has unsupported type {joint_type!r}; expected one of {', '.join(Joint.VALID_TYPES)}"
+        )
+
+    raw_axis = block.properties.get("axis")
+    axis = _vector_prop(block, "axis")
+    if raw_axis is not None and axis is None:
+        raise RSSCompileError(f"joint '{name}' axis must be a three-value vector")
+    if isinstance(raw_axis, list) and any(
+        isinstance(value, NumberValue) and value.unit is not None for value in raw_axis
+    ):
+        raise RSSCompileError(f"joint '{name}' axis is dimensionless and cannot have units")
+    axis = axis or [0.0, 0.0, 1.0]
+    axis_norm = math.sqrt(sum(value * value for value in axis))
+    if joint_type != "fixed" and axis_norm <= 1e-12:
+        raise RSSCompileError(f"joint '{name}' axis must be non-zero")
+    if joint_type != "fixed":
+        axis = [value / axis_norm for value in axis]
+
+    raw_limits_source = block.properties.get("limits")
+    raw_limits = _prop(block, "limits")
+    limits = None
+    if raw_limits is not None:
+        if not isinstance(raw_limits, list) or len(raw_limits) != 2 or not all(
+            isinstance(value, (int, float)) and math.isfinite(float(value)) for value in raw_limits
+        ):
+            raise RSSCompileError(f"joint '{name}' limits must contain two finite values")
+        limits = (float(raw_limits[0]), float(raw_limits[1]))
+        if limits[0] > limits[1]:
+            raise RSSCompileError(f"joint '{name}' lower limit exceeds its upper limit")
+        if isinstance(raw_limits_source, list):
+            expected_limits = ANGLE if joint_type in {"revolute", "continuous", "spherical"} else LENGTH
+            quantity_name = "angular" if expected_limits == ANGLE else "linear"
+            for raw_value in raw_limits_source:
+                _assert_dimension(
+                    raw_value, expected_limits,
+                    f"joint '{name}' has units incompatible with {quantity_name} limits",
+                )
+
+    origin = _six_vector(block, "origin", [0.0] * 6)
+    max_velocity = _prop(block, "max_velocity")
+    if max_velocity is None:
+        max_velocity = _prop(block, "velocity")
+    raw_velocity = block.properties.get("max_velocity", block.properties.get("velocity"))
+    velocity_dimension = (
+        ANGULAR_SPEED if joint_type in {"revolute", "continuous", "spherical"}
+        else LINEAR_SPEED
+    )
+    _assert_dimension(
+        raw_velocity, velocity_dimension,
+        f"joint '{name}' has a velocity unit incompatible with type '{joint_type}'",
+    )
+    if joint_type in {"revolute", "continuous", "spherical"}:
+        angular = _angular_speed(block, "max_velocity", "velocity")
+        if angular is not None:
+            max_velocity = angular
+    if max_velocity is None:
+        max_velocity = 10.0
+    if not isinstance(max_velocity, (int, float)) or not math.isfinite(float(max_velocity)) or float(max_velocity) <= 0:
+        raise RSSCompileError(f"joint '{name}' max_velocity must be a positive finite value")
+
+    max_effort = _prop(block, "max_effort")
+    if max_effort is None:
+        max_effort = _prop(block, "effort")
+    raw_effort = block.properties.get("max_effort", block.properties.get("effort"))
+    effort_dimension = TORQUE if joint_type in {"revolute", "continuous", "spherical"} else FORCE
+    effort_message = (
+        f"joint '{name}' effort must use Nm or another compatible torque unit"
+        if effort_dimension == TORQUE
+        else f"joint '{name}' effort must use N or another compatible force unit"
+    )
+    _assert_dimension(raw_effort, effort_dimension, effort_message)
+    if max_effort is None:
+        max_effort = 100.0
+    if not isinstance(max_effort, (int, float)) or not math.isfinite(float(max_effort)) or float(max_effort) <= 0:
+        raise RSSCompileError(f"joint '{name}' max_effort must be a positive finite value")
+
+    damping = _prop(block, "damping", 0.0)
+    friction = _prop(block, "friction", 0.0)
+    for key in ("damping", "friction"):
+        raw_value = block.properties.get(key)
+        if isinstance(raw_value, NumberValue) and raw_value.unit is not None:
+            raise RSSCompileError(f"joint '{name}' {key} must use canonical SI values without a suffix")
+    if not isinstance(damping, (int, float)) or not math.isfinite(float(damping)) or float(damping) < 0:
+        raise RSSCompileError(f"joint '{name}' damping must be non-negative")
+    if not isinstance(friction, (int, float)) or not math.isfinite(float(friction)) or float(friction) < 0:
+        raise RSSCompileError(f"joint '{name}' friction must be non-negative")
+    return Joint(
+        name=name,
+        type=joint_type,
+        parent_link=parent,
+        child_link=child,
+        axis=axis,
+        limits=limits,
+        max_velocity=float(max_velocity),
+        max_effort=float(max_effort),
+        damping=float(damping),
+        friction=float(friction),
+        origin=origin,
+    )
+
+
+def _explicit_frame(block: Block) -> Dict[str, Any]:
+    name = _required_block_name(block, "frame")
+    _validate_explicit_properties(block, {"name", "parent", "origin"}, f"frame '{name}'")
+    if block.children:
+        raise RSSCompileError(f"frame '{name}' does not support nested blocks yet")
+    parent = _prop(block, "parent")
+    if not isinstance(parent, str) or not parent.strip():
+        raise RSSCompileError(f"frame '{name}' requires a non-empty parent link or frame")
+    if parent == name:
+        raise RSSCompileError(f"frame '{name}' cannot parent itself")
+    return {
+        "name": name,
+        "parent": parent,
+        "origin": _six_vector(block, "origin", [0.0] * 6),
+    }
+
+
+def _compile_explicit_tree(robot_def: RobotDef, resolved: Block) -> Robot:
+    """Compile family-independent rigid links and joints into a rooted tree."""
+    link_blocks = resolved.children_named("link")
+    joint_blocks = resolved.children_named("joint")
+    frame_blocks = resolved.children_named("frame")
+    if not link_blocks:
+        raise RSSCompileError("an explicit RSS model needs at least one 'link' block")
+
+    root_or_limb = resolved.children_named(*(ROOT_BLOCK_NAMES | LIMB_BLOCK_NAMES))
+    if root_or_limb:
+        raise RSSCompileError("do not mix explicit 'link'/'joint' blocks with body/chassis/limb blocks")
+
+    robot = Robot(name=robot_def.name)
+    links: Dict[str, Link] = {}
+    for block in link_blocks:
+        link = _explicit_link(block)
+        if link.name in links:
+            raise RSSCompileError(f"duplicate explicit link name '{link.name}'")
+        links[link.name] = link
+        robot.add_link(link)
+    if "world" in links:
+        raise RSSCompileError("'world' is reserved as the root of the fixed-frame graph")
+
+    joints: Dict[str, Joint] = {}
+    child_parent: Dict[str, str] = {}
+    adjacency: Dict[str, List[str]] = {name: [] for name in links}
+    for block in joint_blocks:
+        joint = _explicit_joint(block)
+        if joint.name in joints:
+            raise RSSCompileError(f"duplicate explicit joint name '{joint.name}'")
+        if joint.parent_link not in links or joint.child_link not in links:
+            raise RSSCompileError(
+                f"joint '{joint.name}' references unknown link(s) '{joint.parent_link}' -> '{joint.child_link}'"
+            )
+        if joint.parent_link == joint.child_link:
+            raise RSSCompileError(f"joint '{joint.name}' cannot connect a link to itself")
+        if joint.child_link in child_parent:
+            raise RSSCompileError(f"link '{joint.child_link}' has more than one parent")
+        joints[joint.name] = joint
+        child_parent[joint.child_link] = joint.parent_link
+        adjacency[joint.parent_link].append(joint.child_link)
+        # In explicit RSS, the joint origin is the transform that places the
+        # child link in its parent. Supplying its translation also prevents
+        # backends from inventing a geometry-derived offset.
+        robot.connect(joint.parent_link, joint.child_link, joint, offset=joint.origin[:3])
+
+    roots = [name for name in links if name not in child_parent]
+    if len(roots) != 1:
+        raise RSSCompileError(f"explicit link/joint model must have exactly one root; found {len(roots)}")
+    root = roots[0]
+    visited: set = set()
+    active: set = set()
+
+    def walk(name: str) -> None:
+        if name in active:
+            raise RSSCompileError(f"explicit link/joint model contains a cycle at '{name}'")
+        if name in visited:
+            return
+        visited.add(name)
+        active.add(name)
+        for child in adjacency[name]:
+            walk(child)
+        active.remove(name)
+
+    walk(root)
+    if visited != set(links):
+        disconnected = ", ".join(sorted(set(links) - visited))
+        raise RSSCompileError(f"explicit model has links disconnected from root '{root}': {disconnected}")
+
+    frames: Dict[str, Dict[str, Any]] = {}
+    for block in frame_blocks:
+        frame = _explicit_frame(block)
+        if frame["name"] in links or frame["name"] in frames:
+            raise RSSCompileError(f"frame name '{frame['name']}' conflicts with another model element")
+        frames[frame["name"]] = frame
+    frame_parent = {name: value["parent"] for name, value in frames.items()}
+    for name, parent in frame_parent.items():
+        if parent != "world" and parent not in links and parent not in frames:
+            raise RSSCompileError(f"frame '{name}' references unknown parent link or frame {parent!r}")
+
+    for frame_name in frames:
+        trail: set = set()
+        current = frame_name
+        while current in frames:
+            if current in trail:
+                raise RSSCompileError(f"frame graph contains a cycle at '{current}'")
+            trail.add(current)
+            current = frame_parent[current]
+        if current != "world" and current not in links:
+            raise RSSCompileError(f"frame '{frame_name}' does not resolve to a link or world")
+
+    base = _prop(resolved, "base", "fixed")
+    if not isinstance(base, str) or base not in {"fixed", "free"}:
+        raise RSSCompileError("robot 'base' must be either 'fixed' or 'free'")
+    robot.fixed_base = base == "fixed"
+    robot.rss_explicit_tree = True
+    robot.frames = [frames[name] for name in frames]
+
+    from stacc.core.rir import Actuator
+
+    actuator_blocks = list(resolved.children_named("actuator"))
+    for container in resolved.children_named("actuators"):
+        actuator_blocks.extend(container.children_named("actuator"))
+    actuators = []
+    for block in actuator_blocks:
+        actuator_name = block.label or _prop(block, "name") or "unnamed"
+        if block.children:
+            raise RSSCompileError(f"actuator '{actuator_name}' does not support nested blocks yet")
+        _validate_explicit_properties(
+            block,
+            {"name", "joint", "type", "interface", "gear_ratio", "current_limit", "channel"},
+            f"actuator '{actuator_name}'",
+        )
+        joint_name = _prop(block, "joint")
+        if not isinstance(joint_name, str):
+            raise RSSCompileError(f"actuator '{actuator_name}' requires a joint name")
+        if joint_name not in joints:
+            raise RSSCompileError(f"actuator '{actuator_name}' references unknown joint {joint_name!r}")
+        try:
+            gear_ratio = _prop(block, "gear_ratio", 1.0)
+            raw_gear_ratio = block.properties.get("gear_ratio")
+            if isinstance(raw_gear_ratio, NumberValue) and raw_gear_ratio.unit is not None:
+                raise ValueError("gear_ratio is dimensionless and cannot have a unit")
+            current_limit = _prop(block, "current_limit")
+            raw_current = block.properties.get("current_limit")
+            _assert_dimension(raw_current, CURRENT, "current_limit must use A or mA (or a compatible current unit)")
+            if not isinstance(gear_ratio, (int, float)) or not math.isfinite(float(gear_ratio)) or float(gear_ratio) <= 0:
+                raise ValueError("gear_ratio must be a positive finite number")
+            if current_limit is not None and (
+                not isinstance(current_limit, (int, float))
+                or not math.isfinite(float(current_limit))
+                or float(current_limit) <= 0
+            ):
+                raise ValueError("current_limit must be a positive finite number")
+            channel = _prop(block, "channel", block.label)
+            if channel is not None and not isinstance(channel, str):
+                raise ValueError("channel must be a string")
+            actuators.append(Actuator(
+                joint_name=joint_name,
+                type=_prop(block, "type", "servo"),
+                interface=_prop(block, "interface", "pwm"),
+                gear_ratio=float(gear_ratio),
+                current_limit=current_limit,
+                channel=channel,
+            ))
+        except (TypeError, ValueError) as exc:
+            raise RSSCompileError(f"invalid actuator on joint '{joint_name}': {exc}") from exc
+    robot.actuators = actuators
+
+    metadata: Dict[str, Dict[str, Any]] = {"__robot__": _block_metadata(resolved)}
+    for block, name in zip(link_blocks, links):
+        metadata[name] = _block_metadata(block)
+    robot.rss_metadata = metadata
+    robot.rss_warnings = []
+    link_kinds = {name: "link" for name in links}
+    link_ids = {name: name for name in links}
+    link_classes = {name: _classes_of(block) for block, name in zip(link_blocks, links)}
+    _apply_style_rules(
+        appearance_blocks=resolved.children_named(*APPEARANCE_CONTAINER_NAMES),
+        root_block=None,
+        root_name=root,
+        all_links=links,
+        link_kind=link_kinds,
+        link_id=link_ids,
+        link_classes=link_classes,
+        robot=robot,
+        metadata=metadata,
+    )
+    for sensors in resolved.children_named(*SENSOR_CONTAINER_NAMES):
+        for sensor in sensors.children:
+            if sensor.children:
+                raise RSSCompileError(
+                    f"sensor '{sensor.label or sensor.name}' has nested settings that are not supported yet"
+                )
+            frame = _prop(sensor, "frame")
+            mount_alias = _prop(sensor, "mount")
+            if frame is not None and mount_alias is not None and frame != mount_alias:
+                raise RSSCompileError(f"sensor '{sensor.label or sensor.name}' cannot set different 'frame' and 'mount'")
+            mount = frame if frame is not None else (mount_alias if mount_alias is not None else root)
+            if not isinstance(mount, str) or (mount not in links and mount not in frames):
+                raise RSSCompileError(f"sensor '{sensor.label or sensor.name}' references unknown frame {mount!r}")
+            robot.attach_sensor(_build_sensor(sensor), position=mount)
+
+    recognized = EXPLICIT_TREE_BLOCK_NAMES | SENSOR_CONTAINER_NAMES | APPEARANCE_CONTAINER_NAMES | {"actuators"}
+    for child in resolved.children:
+        if child.name in recognized:
+            continue
+        metadata[child.name] = _block_metadata(child)
+        robot.rss_warnings.append(
+            f"block '{child.name}' is preserved as metadata and has no explicit-tree semantics"
+        )
+    for container in resolved.children_named("actuators"):
+        for child in container.children:
+            if child.name != "actuator":
+                robot.rss_warnings.append(
+                    f"actuator entry '{child.name}' is preserved as metadata; use an explicit 'actuator' block"
+                )
+    return robot
 
 
 def _limb_joint_count(limb: Block) -> int:
@@ -486,9 +1210,121 @@ def _resolve_vars(value: Any, variables: Dict[str, Any]) -> Any:
                 f"— declare it first with '{value.name}: ...;'"
             )
         return variables[value.name]
+    if isinstance(value, Expression):
+        left = _resolve_vars(value.left, variables)
+        left_quantity = _expression_quantity(left)
+        if value.operator == "neg":
+            if left_quantity.source_unit == "degC":
+                raise RSSCompileError("use Kelvin for arithmetic on absolute temperature")
+            return _expression_result(-left_quantity.magnitude, left_quantity.dimension)
+        if value.right is None:
+            raise RSSCompileError("arithmetic expression is missing its right operand")
+        right_quantity = _expression_quantity(_resolve_vars(value.right, variables))
+        if left_quantity.source_unit == "degC" or right_quantity.source_unit == "degC":
+            raise RSSCompileError("use Kelvin for arithmetic on absolute temperature")
+        if value.operator in {"+", "-"}:
+            if left_quantity.dimension != right_quantity.dimension:
+                raise RSSCompileError("addition and subtraction require matching physical dimensions")
+            magnitude = (
+                left_quantity.magnitude + right_quantity.magnitude
+                if value.operator == "+"
+                else left_quantity.magnitude - right_quantity.magnitude
+            )
+            return _expression_result(magnitude, left_quantity.dimension)
+        if value.operator == "*":
+            dimension = tuple(a + b for a, b in zip(left_quantity.dimension, right_quantity.dimension))
+            return _expression_result(left_quantity.magnitude * right_quantity.magnitude, dimension)
+        if value.operator == "/":
+            if right_quantity.magnitude == 0:
+                raise RSSCompileError("division by zero in arithmetic expression")
+            dimension = tuple(a - b for a, b in zip(left_quantity.dimension, right_quantity.dimension))
+            return _expression_result(left_quantity.magnitude / right_quantity.magnitude, dimension)
+        raise RSSCompileError(f"unsupported arithmetic operator {value.operator!r}")
+    if isinstance(value, FunctionCall):
+        arguments = [_expression_quantity(_resolve_vars(argument, variables)) for argument in value.arguments]
+        return _evaluate_calc_function(value.name, arguments)
     if isinstance(value, list):
         return [_resolve_vars(v, variables) for v in value]
     return value
+
+
+def _expression_result(magnitude: float, dimension: Tuple[int, int, int, int, int, int]) -> Quantity:
+    if not math.isfinite(magnitude):
+        raise RSSCompileError("arithmetic expression result must be finite")
+    return Quantity(magnitude, dimension)
+
+
+def _evaluate_calc_function(name: str, arguments: List[Quantity]) -> Quantity:
+    """Evaluate the small, deterministic math set used by RSS design formulas."""
+    arity = {"abs": (1, 1), "sqrt": (1, 1), "sin": (1, 1), "cos": (1, 1),
+             "tan": (1, 1), "asin": (1, 1), "acos": (1, 1), "atan": (1, 1),
+             "atan2": (2, 2), "min": (1, None), "max": (1, None)}
+    if name not in arity:
+        raise RSSCompileError(f"unsupported calc() function {name!r}")
+    minimum, maximum = arity[name]
+    if len(arguments) < minimum or (maximum is not None and len(arguments) > maximum):
+        wanted = str(minimum) if minimum == maximum else f"at least {minimum}"
+        raise RSSCompileError(f"calc({name}...) expects {wanted} argument(s)")
+
+    if name in {"abs", "sqrt"}:
+        value = arguments[0]
+        if value.source_unit == "degC":
+            raise RSSCompileError("use Kelvin in calc() functions for temperature values")
+        if name == "abs":
+            return _expression_result(abs(value.magnitude), value.dimension)
+        if value.magnitude < 0:
+            raise RSSCompileError("sqrt() requires a non-negative value")
+        if any(power % 2 for power in value.dimension):
+            raise RSSCompileError("sqrt() requires even powers in every physical dimension")
+        return _expression_result(math.sqrt(value.magnitude), tuple(power // 2 for power in value.dimension))
+
+    if name in {"sin", "cos", "tan"}:
+        value = arguments[0]
+        if value.dimension not in {ANGLE, DIMENSIONLESS}:
+            raise RSSCompileError(f"{name}() requires an angle or dimensionless input")
+        if value.source_unit == "degC":
+            raise RSSCompileError("temperature cannot be used as an angle")
+        function = {"sin": math.sin, "cos": math.cos, "tan": math.tan}[name]
+        return _expression_result(function(value.magnitude), DIMENSIONLESS)
+
+    if name in {"asin", "acos", "atan"}:
+        value = arguments[0]
+        if value.dimension != DIMENSIONLESS:
+            raise RSSCompileError(f"{name}() requires a dimensionless input")
+        if name in {"asin", "acos"} and not -1.0 <= value.magnitude <= 1.0:
+            raise RSSCompileError(f"{name}() input must be between -1 and 1")
+        function = {"asin": math.asin, "acos": math.acos, "atan": math.atan}[name]
+        return _expression_result(function(value.magnitude), ANGLE)
+
+    if name == "atan2":
+        y, x = arguments
+        if y.dimension != x.dimension:
+            raise RSSCompileError("atan2() arguments must have matching physical dimensions")
+        if y.magnitude == 0 and x.magnitude == 0:
+            raise RSSCompileError("atan2() is undefined when both arguments are zero")
+        return _expression_result(math.atan2(y.magnitude, x.magnitude), ANGLE)
+
+    first = arguments[0]
+    if any(value.dimension != first.dimension for value in arguments[1:]):
+        raise RSSCompileError(f"{name}() arguments must have matching physical dimensions")
+    chooser = min if name == "min" else max
+    return _expression_result(chooser(value.magnitude for value in arguments), first.dimension)
+
+
+def _expression_quantity(value: Any) -> Quantity:
+    if isinstance(value, Quantity):
+        return value
+    if isinstance(value, NumberValue):
+        try:
+            return quantity(value.value, value.unit)
+        except UnitError as exc:
+            raise RSSCompileError(f"invalid value in arithmetic expression: {exc}") from exc
+    if type(value) in (int, float):
+        try:
+            return quantity(value)
+        except UnitError as exc:
+            raise RSSCompileError(f"invalid value in arithmetic expression: {exc}") from exc
+    raise RSSCompileError("arithmetic expressions can contain only numeric values and var() references")
 
 
 def _apply_style_rules(
@@ -517,7 +1353,7 @@ def _apply_style_rules(
     support yet.
     """
     appearance_meta: Dict[str, Any] = metadata.setdefault("__appearance__", {})
-    element_types = ROOT_BLOCK_NAMES | LIMB_BLOCK_NAMES
+    element_types = ROOT_BLOCK_NAMES | LIMB_BLOCK_NAMES | {"link"}
 
     # (specificity, source_order, target_kind, target, resolved_properties)
     applications: List[Tuple[int, int, str, Any, Dict[str, Any]]] = []
@@ -727,15 +1563,18 @@ def _vector_prop(block: Block, key: str) -> Optional[List[float]]:
     return None
 
 
-_SPEED_TO_RAD_S = {"rpm": 2 * math.pi / 60.0, "deg/s": math.pi / 180.0, "rad/s": 1.0, None: 1.0}
-
-
 def _angular_speed(block: Block, *keys: str) -> Optional[float]:
     """An angular speed property in rad/s (`300rpm`, `180deg/s`, `6rad/s`)."""
     for key in keys:
         raw = block.properties.get(key)
-        if isinstance(raw, NumberValue) and raw.unit in _SPEED_TO_RAD_S:
-            return raw.value * _SPEED_TO_RAD_S[raw.unit]
+        if isinstance(raw, NumberValue):
+            try:
+                return require_dimension(
+                    raw.value, raw.unit, ANGULAR_SPEED,
+                    field=key, allow_unitless=True,
+                ).magnitude
+            except UnitError as exc:
+                raise RSSCompileError(f"'{key}' must use an angular-speed unit") from exc
     return None
 
 
@@ -820,6 +1659,10 @@ def compile_robot(
     resolved = _resolve_block_uses(
         robot_def.block, components, frozenset(), search_paths or [], file_cache
     )
+    resolved = _resolve_vars_in_block(resolved, {})
+
+    if resolved.children_named("link", "joint", "frame"):
+        return _compile_explicit_tree(robot_def, resolved)
 
     robot = Robot(name=robot_def.name)
     # Properties that land directly on the robot's own root block (as opposed
@@ -1098,6 +1941,13 @@ def compile_document(
         search_paths: directories to look in for cross-file
             `use "path/to/lib.rss:name";` references (see `compile_robot`).
     """
+    if doc.format_version == "2.0":
+        # Establish language validity before reporting the runtime limitation.
+        # This projection has no extension registry, so namespaced models
+        # should be checked with build_model and their registered schemas.
+        from stacc.rss.model import build_model
+        build_model(doc, robot_name=robot_name, search_paths=search_paths)
+    require_runtime_version(doc.format_version, doc.version_span)
     if not doc.robots:
         raise RSSCompileError("document contains no 'robot' definitions")
 

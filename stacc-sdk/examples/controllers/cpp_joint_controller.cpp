@@ -119,6 +119,12 @@ int main(int argc, char** argv) {
   const std::string angle = arg_value(argc, argv, "--angle", "0.5");
   const std::string steps = arg_value(argc, argv, "--steps", "400");
 
+  // Use a dedicated simulation. Leave it paused at the final sample for inspection.
+  Response paused = http_request(host, port, "POST", "/v1/runtime/pause", "{}");
+  if (paused.status != 200) {
+    std::cerr << "[cpp-controller] pause failed: HTTP " << paused.status << "\n";
+    return 1;
+  }
   // 1. Command the joint (radians) — the same endpoint the Python controller calls.
   Response command = http_request(host, port, "POST", "/v1/runtime/joints/command",
                                   "{\"joint\":\"" + joint + "\",\"angle_rad\":" + angle + "}");

@@ -1,0 +1,17 @@
+rss_version: "2.0";
+robot differential_drive {
+    link base { mass: 5kg; }
+    link wheel_1 { mass: 200g; }
+    joint spin_1 { parent: base; child: wheel_1; type: continuous; }
+    link wheel_2 { mass: 200g; }
+    joint spin_2 { parent: base; child: wheel_2; type: continuous; }
+    link wheel_3 { mass: 200g; }
+    joint spin_3 { parent: base; child: wheel_3; type: continuous; }
+    link wheel_4 { mass: 200g; }
+    joint spin_4 { parent: base; child: wheel_4; type: continuous; }
+    differential_drive drive {
+        wheel_joints: [spin_1, spin_2]; wheel_radius: 80mm; track_width: 350mm;
+        wheel wheel_geom_1 { joint: spin_1; radius: 80mm; width: 25mm; }
+        wheel wheel_geom_2 { joint: spin_2; radius: 80mm; width: 25mm; }
+    }
+}

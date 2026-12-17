@@ -1,0 +1,19 @@
+rss_version: "2.0";
+robot tracked {
+    link chassis { mass: 5kg; }
+    frame body_frame { parent: chassis; }
+    link part_1 { mass: 200g; }
+    joint joint_1 { parent: chassis; child: part_1; type: continuous; axis: [0, 1, 0]; }
+    link part_2 { mass: 200g; }
+    joint joint_2 { parent: chassis; child: part_2; type: continuous; axis: [0, 1, 0]; }
+    link part_3 { mass: 200g; }
+    joint joint_3 { parent: chassis; child: part_3; type: continuous; axis: [0, 1, 0]; }
+    link part_4 { mass: 200g; }
+    joint joint_4 { parent: chassis; child: part_4; type: continuous; axis: [0, 1, 0]; }
+    tracked_drive tracks {
+        base_frame: chassis; track_joints: [joint_1, joint_2];
+        track left_track { joint: joint_1; sprocket_radius: 90mm; width: 0mm; contact_length: 320mm; }
+        track right_track { joint: joint_2; sprocket_radius: 90mm; width: 60mm; contact_length: 320mm; }
+        ground_contact left_ground { frame: part_1; friction: 0.7; normal: [0, 0, 1]; }
+    }
+}

@@ -39,10 +39,19 @@ def main() -> int:
         print("[controller] need at least two joints for this demo", file=sys.stderr)
         return 1
 
-    # Command position and let the servo settle over a number of timesteps.
-    rt.command_joint(args.joint, args.angle)
-    for _ in range(args.steps):
-        rt.step()
+    # Use a dedicated simulation. Leave it paused at the final sample for inspection.
+    if not 1 <= args.steps <= 1_000_000:
+        parser.error("--steps must be between 1 and 1000000")
+    try:
+        rt.pause()
+        before = rt.joint_by_name(args.joint)
+        if before is None:
+            parser.error("unknown simulated joint")
+        rt.command_joint(args.joint, args.angle)
+        rt.step(args.steps)
+    except RuntimeApiError as e:
+        print(f"[controller] comparison failed: {e}", file=sys.stderr)
+        return 1
 
     joint = rt.joint_by_name(args.joint) or {}
     position = float(joint.get("position", 0.0))
@@ -50,7 +59,7 @@ def main() -> int:
     print(f"[controller] {args.joint} position={position:.4f} rad "
           f"sim_time={telemetry.get('sim_time')} step={telemetry.get('step')}")
 
-    moved = abs(position) > 1e-3
+    moved = abs(position - float(before["position"])) > 1e-3
     print(f"[controller] {'OK — joint moved' if moved else 'FAILED — joint did not move'}")
     return 0 if moved else 2
 

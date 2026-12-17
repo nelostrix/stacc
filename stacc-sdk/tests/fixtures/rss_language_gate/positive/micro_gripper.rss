@@ -1,0 +1,16 @@
+// A micrometre-scale gripper with a piezo stage and optical readout.
+// No electro-mechanical constitutive or fluid-force solver is implied.
+rss_version: "2.0";
+robot micro_gripper {
+    link carrier { mass: 0.01mg; }
+    link jaw { mass: 0.002mg; }
+    joint slide {
+        parent: carrier; child: jaw; type: prismatic; axis: [1, 0, 0];
+        origin: [20um, 0um, 0um, 0deg, 0deg, 0deg];
+        limits: [0um, 15um];
+    }
+    frame optical_mount { parent: jaw; origin: [5um, 0um, 0um, 0deg, 0deg, 0deg]; }
+    actuator piezo { joint: slide; type: piezoelectric; power_source: supply; required_power: 0.1W; }
+    power_system { battery supply { voltage: 60V; current_limit: 5mA; power: 0.3W; } }
+    sensors { camera optical_readout { frame: optical_mount; sample_rate: 1kHz; latency: 0.1ms; power_source: supply; required_power: 0.05W; } }
+}

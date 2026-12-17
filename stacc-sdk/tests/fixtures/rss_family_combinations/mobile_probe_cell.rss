@@ -1,0 +1,32 @@
+// A mobile inspection carrier and a compliant probe are distinct robot instances.
+rss_version: "2.0";
+robot carrier {
+    link chassis { mass: 8kg; }
+    link left_wheel { mass: 0.5kg; }
+    link right_wheel { mass: 0.5kg; }
+    joint left_axle { parent: chassis; child: left_wheel; type: continuous; axis: [0, 1, 0]; origin: [0mm, -175mm, 0mm, 0deg, 0deg, 0deg]; }
+    joint right_axle { parent: chassis; child: right_wheel; type: continuous; axis: [0, 1, 0]; origin: [0mm, 175mm, 0mm, 0deg, 0deg, 0deg]; }
+    differential_drive drive { base_frame: chassis; wheel_joints: [left_axle, right_axle]; wheel_radius: 80mm; track_width: 350mm; }
+    frame probe_mount { parent: chassis; origin: [100mm, 0mm, 120mm, 0deg, 0deg, 0deg]; }
+}
+robot probe {
+    link root { mass: 100g; }
+    frame mount { parent: root; }
+    material silicone { law: linear_elastic; density: 1100kg/m3; young_modulus: 150kPa; poisson_ratio: 0.45; }
+    soft_body tip { frame: mount; material: silicone;
+        soft_segment proximal { length: 30mm; radius: 8mm; }
+        soft_segment distal { length: 20mm; radius: 5mm; }
+    }
+}
+robot inspection_cell {
+    project_assembly cell {
+        robot_instance cart { robot: carrier; }
+        robot_instance tool { robot: probe; }
+        shared_frame station { parent: world; origin: [1m, 0m, 0m, 0deg, 0deg, 90deg]; }
+        attachment_point cart_base { instance: cart; frame: chassis; }
+        attachment_point cart_tool { instance: cart; frame: probe_mount; }
+        attachment_point tool_base { instance: tool; frame: root; }
+        assembly_connection place_cart { parent: station; child: cart_base; origin: [0mm, 0mm, 0mm, 0deg, 0deg, 0deg]; }
+        assembly_connection attach_probe { parent: cart_tool; child: tool_base; origin: [0mm, 0mm, 10mm, 0deg, 0deg, 0deg]; }
+    }
+}

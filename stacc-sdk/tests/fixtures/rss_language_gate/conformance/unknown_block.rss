@@ -1,0 +1,5 @@
+rss_version: "2.0";
+robot invalid {
+    link base { mass: 1kg; }
+    invented_core_block mystery { value: 1; }
+}

@@ -1,0 +1,27 @@
+rss_version: "2.0";
+robot flexible_finger {
+    link base { mass: 1kg; }
+    material composite {
+        law: orthotropic_linear_elastic; density: 1200kg/m3;
+        young_x: 2MPa; young_y: 1MPa; young_z: 4MPa;
+        shear_xy: 400kPa; shear_yz: 350kPa; shear_zx: 450kPa;
+        poisson_xy: 0.2; poisson_yz: 0.15; poisson_zx: 0.3;
+        axis_1: [1, 0, 0]; axis_2: [0, 1, 0];
+    }
+    soft_body finger {
+        frame: base; material: composite;
+        soft_segment tip { length: 50mm; radius: 8mm; }
+        segment_attachment root_mount {
+            segment: tip; axial: 0; offset: [0mm, 0mm]; frame: base; position: [0mm, 0mm, 0mm];
+        }
+    }
+    tendon_route cable {
+        body: finger; rest_length: 50mm; stiffness: 100N/m; damping: 1Ns/m; max_tension: 10N;
+        tendon_frame_anchor start { frame: base; position: [0mm, 0mm, 0mm]; }
+        tendon_pulley guide {
+            frame: base; position: [0mm, 0mm, 10mm]; axis: [0, 1, 0];
+            radius: 5mm; wrap_angle: 90deg; friction: 0.1;
+        }
+        tendon_waypoint end { segment: tip; axial: 1; offset: [2mm, 0mm]; }
+    }
+}

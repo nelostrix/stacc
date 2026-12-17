@@ -303,8 +303,12 @@ def evaluate_reach(req):
     from stacc.sim.arm_reach import evaluate, target_xyz
     from stacc.sim.mjcf_builder import robot_to_mjcf
 
-    if not isinstance(req, dict) or set(req) != {"target_m", "model_id"}:
-        raise ValueError("Expected model_id and target_m")
+    if (not isinstance(req, dict) or not {"target_m", "model_id"} <= req.keys()
+            or req.keys() - {"target_m", "model_id", "conditions", "include_motion"}
+            or type(req.get("include_motion", False)) is not bool):
+        raise ValueError("Expected model_id, target_m and optional conditions or motion preview")
+    if "conditions" in req and not isinstance(req["conditions"], dict):
+        raise ValueError("Expected arm test conditions")
     target = target_xyz(req["target_m"])
     if not _reach_slot.acquire(blocking=False):
         raise RuntimeError("Another arm comparison is running")
@@ -321,7 +325,7 @@ def evaluate_reach(req):
                 raise ValueError("The active robot changed. Reload this RSS design.")
             limits = {j.name: j.max_velocity for j in robot.joints}
             xml = robot_to_mjcf(robot, RT.config)
-        result = evaluate(xml, limits, target)
+        result = evaluate(xml, limits, target, req.get('conditions'), include_motion=req.get("include_motion", False))
         if revision != RT.robot_revision:
             raise ValueError("Robot changed during comparison. Run again.")
         return {**result, "robot": robot.name, "model_id": model_id,
@@ -575,17 +579,11 @@ def _rss_error_diagnostics(exc: Exception) -> List[Dict[str, Any]]:
     One shape for every failure so the editor, CLI and any future tooling read
     the same fields instead of string-matching error text.
     """
-    from stacc.rss import RSSCompileError, RSSSyntaxError
+    from stacc.rss import RSSCompileError, RSSModelError, RSSSyntaxError, RSSVersionError, validation_diagnostic
+    from stacc.rss.errors import RSSBackendUnsupportedError
 
-    if isinstance(exc, RSSSyntaxError):
-        return [{
-            "severity": "error",
-            "code": "RSS-SYNTAX",
-            "message": exc.message,
-            "line": exc.line,
-            "col": exc.col,
-            "source_line": getattr(exc, "source_line", "") or "",
-        }]
+    if isinstance(exc, (RSSSyntaxError, RSSVersionError, RSSBackendUnsupportedError, RSSModelError)):
+        return [validation_diagnostic(exc)]
     if isinstance(exc, RSSCompileError):
         return [{
             "severity": "error",
@@ -648,6 +646,106 @@ def _compile_rss(source: str, file: Optional[str] = None) -> Any:
     return compile_document(doc, search_paths=search_paths)
 
 
+
+
+
+
+
+
+
+
+def _rss_schema_configuration(req):
+    """Schemas are selected by the daemon operator, never by an HTTP request."""
+    if isinstance(req, dict) and any(key in req for key in (
+        "schema", "schemas", "schema_paths", "extension_schemas", "schema_path"
+    )):
+        return (), {"ok": False, "kind": "input", "diagnostics": [{
+            "severity": "error", "code": "RSS-INPUT",
+            "message": "Schema paths cannot be supplied in requests",
+        }]}
+    try:
+        from stacc.rss.schema_config import load_configured_schemas
+        return load_configured_schemas(), None
+    except Exception as error:
+        return (), {"ok": False, "kind": "configuration", "diagnostics": [{
+            "severity": "error", "code": "RSS-SCHEMA-CONFIG", "category": "tooling",
+            "message": f"RSS schema configuration failed: {error}",
+        }]}
+
+
+def rss_model_check(req: Dict[str, Any]) -> Dict[str, Any]:
+    """Validate the language model without selecting or modifying a runtime."""
+    try:
+        from stacc.rss import check_source
+    except ImportError:
+        return {"ok": False, "kind": "unavailable", "error": "The RSS SDK is unavailable.", "diagnostics": [
+            {"severity": "error", "code": "RSS-UNAVAILABLE", "message": "The RSS SDK is unavailable."}
+        ]}
+
+    if not isinstance(req, dict):
+        return {"ok": False, "kind": "input", "error": "Invalid model-check input", "diagnostics": [
+            {"severity": "error", "code": "RSS-INPUT", "message": "Model-check request must be an object"}]}
+    source, file, robot = req.get("source"), req.get("file"), req.get("robot")
+    if not isinstance(source, str) or (file is not None and not isinstance(file, str)) or (robot is not None and not isinstance(robot, str)):
+        return {"ok": False, "error": "Invalid model-check input", "diagnostics": [
+            {"severity": "error", "code": "RSS-INPUT", "message": "Provide RSS source and optional file and robot names"}]}
+    schemas, error = _rss_schema_configuration(req)
+    if error:
+        return error
+    result = check_source(source, file=file, robot_name=robot, extension_schemas=schemas)
+    if not result["ok"]:
+        result["error"] = result["diagnostics"][0]["message"]
+    result["execution"] = "not_evaluated"
+    return result
+
+
+def rss_tooling(req: Dict[str, Any]) -> Dict[str, Any]:
+    """Format or preview migration of RSS source without writing files."""
+    try:
+        from stacc.rss.tooling import tooling_request
+    except ImportError:
+        return {"ok": False, "kind": "unavailable", "error": "RSS tooling is unavailable.",
+                "diagnostics": [{"severity": "error", "code": "RSS-UNAVAILABLE",
+                                 "message": "RSS tooling is unavailable."}]}
+    schemas, error = _rss_schema_configuration(req)
+    return error if error else tooling_request(req, extension_schemas=schemas)
+
+
+def rss_compatibility(req: Dict[str, Any]) -> Dict[str, Any]:
+    """Assess backend profiles without loading a runtime."""
+    from stacc.rss.compatibility import compatibility_source
+    if not isinstance(req, dict) or not isinstance(req.get("source"), str) or any(
+        req.get(key) is not None and not isinstance(req[key], str) for key in ("file", "robot")
+    ):
+        return {"ok": False, "diagnostics": [{"severity": "error", "code": "RSS-INPUT",
+                                             "message": "Provide RSS source and optional file and robot names"}]}
+    schemas, error = _rss_schema_configuration(req)
+    return error if error else compatibility_source(
+        req["source"], file=req.get("file"), robot_name=req.get("robot"), extension_schemas=schemas
+    )
+
+
+def rss_export(req: Dict[str, Any]) -> Dict[str, Any]:
+    """Reassess the reviewed profile and return description text only."""
+    from stacc.rss import export_source
+    if not isinstance(req, dict) or not isinstance(req.get("review"), str) or not req["review"]:
+        return {"ok": False, "diagnostics": [{"severity": "error", "code": "RSS-INPUT",
+                                               "message": "Review compatibility before export"}]}
+    schemas, error = _rss_schema_configuration(req)
+    return error if error else export_source(
+        req.get("source"), req.get("format"), file=req.get("file"), robot_name=req.get("robot"),
+        extension_schemas=schemas, reviewed=req["review"], allow_lossy=req.get("allow_lossy", False))
+
+
+def rss_project_check(req: Dict[str, Any]) -> Dict[str, Any]:
+    """Validate a workspace project independently of the live runtime."""
+    try:
+        from stacc.rss.project_service import check_project_request
+    except ImportError:
+        return {"ok": False, "error": "RSS SDK is unavailable"}
+    return check_project_request(req)
+
+
 def rss_compile(req: Dict[str, Any]) -> Dict[str, Any]:
     """Validate + compile an .rss document WITHOUT touching the live runtime.
 
@@ -685,6 +783,8 @@ def rss_compile(req: Dict[str, Any]) -> Dict[str, Any]:
         "robot": serialize_robot(robot),
         "diagnostics": _rss_warning_diagnostics(robot),
     }
+
+
 
 
 def rss_load(req: Dict[str, Any]) -> Dict[str, Any]:
@@ -1327,6 +1427,13 @@ class STACCRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(200, {**serialize_robot(RT.robot), "revision": getattr(RT, "robot_revision", 0)})
             else:
                 self._send_json(503, {"error": "Live SDK runtime unavailable — no robot loaded"})
+        elif self.path == "/v1/rss/schema":
+            try:
+                from stacc.rss import language_catalog
+            except ImportError:
+                self._send_json(503, {"error": "RSS language catalog unavailable"})
+            else:
+                self._send_json(200, language_catalog())
         elif self.path == "/v1/rss/examples":
             if STACC_SDK_AVAILABLE:
                 self._send_json(200, rss_examples())
@@ -1379,7 +1486,7 @@ class STACCRequestHandler(BaseHTTPRequestHandler):
                 return self._send_json(503, {"error": str(exc), "success": False})
             self._send_json(200, result)
 
-        elif self.path in ("/v1/model/inspect", "/v1/model/convert", "/v1/robot/load_model", "/v1/rss/bom", "/v1/rss/ros2_package", "/v1/rss/compile", "/v1/rss/codegen", "/v1/hal/upload_command"):
+        elif self.path in ("/v1/model/inspect", "/v1/model/convert", "/v1/robot/load_model", "/v1/rss/bom", "/v1/rss/ros2_package", "/v1/rss/compile", "/v1/rss/model-check", "/v1/rss/project-check", "/v1/rss/tooling", "/v1/rss/compatibility", "/v1/rss/export", "/v1/rss/codegen", "/v1/hal/upload_command"):
             handler = {
                 "/v1/model/inspect": model_inspect,
                 "/v1/model/convert": model_convert,
@@ -1387,11 +1494,16 @@ class STACCRequestHandler(BaseHTTPRequestHandler):
                 "/v1/rss/bom": rss_bom,
                 "/v1/rss/ros2_package": rss_ros2_package,
                 "/v1/rss/compile": rss_compile,
+                "/v1/rss/model-check": rss_model_check,
+                "/v1/rss/project-check": rss_project_check,
+                "/v1/rss/tooling": rss_tooling,
+                "/v1/rss/compatibility": rss_compatibility,
+                "/v1/rss/export": rss_export,
                 "/v1/rss/codegen": rss_codegen,
                 "/v1/hal/upload_command": hal_upload_command,
             }[self.path]
             result = handler(req_data)
-            self._send_json(400 if "error" in result else 200, result)
+            self._send_json(503 if result.get("kind") == "unavailable" else 400 if "error" in result or result.get("ok") is False else 200, result)
 
         elif self.path == "/v1/rss/load":
             if RT is None:

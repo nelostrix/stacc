@@ -1,0 +1,8 @@
+rss_version: "2.0";
+// Two ordered compliant segments anchored to a rigid base.
+robot soft {
+    link base { mass: 1kg; visual { shape: box; dimensions: [200mm, 120mm, 40mm]; } collision { shape: box; dimensions: [200mm, 120mm, 40mm]; } }
+    frame mount { parent: base; }
+    material elastomer { law: linear_elastic; density: 1050kg/m3; young_modulus: 200kPa; poisson_ratio: 0.45; }
+    soft_body segment_body { frame: mount; material: elastomer; soft_segment proximal { length: 20mm; radius: 4mm; } soft_segment distal { length: 15mm; radius: 3mm; } }
+}

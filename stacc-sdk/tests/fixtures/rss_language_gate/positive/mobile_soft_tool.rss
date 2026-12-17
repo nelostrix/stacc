@@ -1,0 +1,33 @@
+// A differential platform carries a compliant sampling tip.
+// RSS describes the rest shape and drive geometry. No execution mapping is assumed.
+rss_version: "2.0";
+robot mobile_sampler {
+    link chassis { mass: 8kg; }
+    link left_wheel { mass: 0.5kg; }
+    link right_wheel { mass: 0.5kg; }
+    joint left_axle { parent: chassis; child: left_wheel; type: continuous; axis: [0, 1, 0]; origin: [0mm, -175mm, 0mm, 0deg, 0deg, 0deg]; }
+    joint right_axle { parent: chassis; child: right_wheel; type: continuous; axis: [0, 1, 0]; origin: [0mm, 175mm, 0mm, 0deg, 0deg, 0deg]; }
+    differential_drive drive {
+        base_frame: chassis;
+        wheel_radius: 80mm;
+        track_width: 350mm;
+        wheel_joints: [left_axle, right_axle];
+        wheel left { joint: left_axle; radius: 80mm; width: 30mm; }
+        wheel right { joint: right_axle; radius: 80mm; width: 30mm; }
+    }
+    frame tip_mount { parent: chassis; origin: [100mm, 0mm, 120mm, 0deg, 0deg, 0deg]; }
+    material silicone { law: linear_elastic; density: 1100kg/m3; young_modulus: 150kPa; poisson_ratio: 0.45; }
+    soft_body tip {
+        frame: tip_mount;
+        material: silicone;
+        soft_segment base_segment { length: 30mm; radius: 8mm; }
+        soft_segment end_segment { length: 20mm; radius: 5mm; }
+    }
+    tendon_route cable {
+        body: tip; rest_length: 55mm; stiffness: 100N/m; damping: 2Ns/m; max_tension: 15N;
+        tendon_frame_anchor base_anchor { frame: tip_mount; position: [4mm, 0mm, 0mm]; }
+        tendon_waypoint guide { segment: base_segment; axial: 0.5; offset: [4mm, 0mm]; }
+        tendon_waypoint end { segment: end_segment; axial: 1; offset: [3mm, 0mm]; }
+    }
+    sensors { camera inspection { frame: tip_mount; } }
+}

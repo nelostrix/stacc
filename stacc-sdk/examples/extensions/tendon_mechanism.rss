@@ -1,0 +1,12 @@
+rss_version: "1.0";
+
+robot tendon_mechanism {
+    link base {}
+    link tool {}
+
+    org::tendon_path shoulder_route {
+        anchors: [base, tool];
+        stiffness: 200N/m;
+        slack_length: 4mm;
+    }
+}

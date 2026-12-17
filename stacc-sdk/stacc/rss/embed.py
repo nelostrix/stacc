@@ -34,9 +34,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple, Union
 
-from stacc.rss.ast_nodes import Document
-from stacc.rss.errors import RSSCompileError, RSSSyntaxError
+from stacc.rss.ast_nodes import Document, SourceSpan
+from stacc.rss.errors import RSSCompileError, RSSSyntaxError, RSSVersionError
 from stacc.rss.parser import parse
+from stacc.rss.versions import effective_version
 
 OPEN_MARKER = "<<<RSS>>>"
 CLOSE_MARKER = "<<</RSS>>>"
@@ -85,10 +86,12 @@ def extract_rss_blocks(text: str) -> List[EmbeddedRSS]:
     lines = text.split("\n")
     blocks: List[EmbeddedRSS] = []
     i = 0
+    cursor = 0
     while i < len(lines):
-        open_col = lines[i].find(OPEN_MARKER)
+        open_col = lines[i].find(OPEN_MARKER, cursor)
         if open_col < 0:
             i += 1
+            cursor = 0
             continue
         start = i
         after_open = open_col + len(OPEN_MARKER)
@@ -101,6 +104,7 @@ def extract_rss_blocks(text: str) -> List[EmbeddedRSS]:
         if same_line_close >= 0:
             body.append((i, first_rest[:same_line_close], after_open))
             close_line = i
+            close_col = after_open + same_line_close
         else:
             if first_rest.strip():
                 body.append((i, first_rest, after_open))
@@ -153,7 +157,8 @@ def extract_rss_blocks(text: str) -> List[EmbeddedRSS]:
                 line_origins=origins,
             )
         )
-        i = close_line + 1
+        # A second library or robot may start on the same host line.
+        i, cursor = close_line, close_col + len(CLOSE_MARKER)
     return blocks
 
 
@@ -168,28 +173,52 @@ def parse_embedded(text: str, file: Optional[str] = None) -> Tuple[Document, Lis
     Blocks are parsed separately (so each error maps to its own lines) and then
     merged: a file can hold a component library block and a robot block.
     """
-    blocks = extract_rss_blocks(text)
+    try:
+        blocks = extract_rss_blocks(text)
+    except RSSSyntaxError as error:
+        raise RSSSyntaxError(
+            error.message, error.line, error.col, error.source_line, source_name=file
+        ) from error
     if not blocks:
         raise RSSCompileError(
             f"no RSS block found{f' in {file}' if file else ''}: "
             f"describe the robot between {OPEN_MARKER} and {CLOSE_MARKER}"
         )
-    merged = Document()
+    merged = Document(source_name=file, source_text=text)
+    selected_version = None
     for block in blocks:
         try:
-            doc = parse(block.source)
+            doc = parse(block.source, source_name=file, source_map=block.to_file_position)
         except RSSSyntaxError as e:
-            line, col = block.to_file_position(e.line, e.col)
+            line, col = e.line, e.col
             host_lines = text.split("\n")
             source_line = host_lines[line - 1] if 0 < line <= len(host_lines) else e.source_line
-            err = RSSSyntaxError(e.message, line, col, source_line)
+            err = RSSSyntaxError(e.message, line, col, source_line, source_name=file)
             err.file = file  # type: ignore[attr-defined]
             raise err from None
+        if doc.format_version is not None or doc.components or doc.robots:
+            version = effective_version(doc.format_version)
+            if selected_version is not None and selected_version != version:
+                raise RSSVersionError("embedded RSS blocks declare different format versions",
+                                      span=doc.version_span or doc.span)
+            selected_version = version
+        if doc.format_version is not None:
+            merged.format_version = doc.format_version
+            merged.version_span = doc.version_span
+        merged.tokens.extend(token for token in doc.tokens if token.kind != "EOF")
+        merged.items.extend(doc.items)
         for name, comp in doc.components.items():
             if name in merged.components:
-                raise RSSCompileError(f"component '{name}' is defined in more than one RSS block")
+                raise RSSCompileError(f"component '{name}' is defined in more than one RSS block", span=comp.name_span)
             merged.components[name] = comp
+        existing_robots = {robot.name for robot in merged.robots}
+        for robot in doc.robots:
+            if robot.name in existing_robots:
+                raise RSSCompileError(f"robot '{robot.name}' is defined in more than one RSS block", span=robot.name_span)
         merged.robots.extend(doc.robots)
+    if merged.items:
+        first, last = merged.items[0].span, merged.items[-1].span
+        merged.span = SourceSpan(first.start_line, first.start_col, last.end_line, last.end_col, file)
     return merged, blocks
 
 
@@ -217,7 +246,7 @@ def load_file(path: Union[str, Path], robot_name: Optional[str] = None, search_p
     if p.suffix == ".rss":
         from stacc.rss.compiler import compile_document
 
-        return compile_document(parse(text), robot_name=robot_name, search_paths=[p.resolve().parent, *(search_paths or [])])
+        return compile_document(parse(text, source_name=str(p)), robot_name=robot_name, search_paths=[p.resolve().parent, *(search_paths or [])])
     return compile_embedded(text, file=p, robot_name=robot_name, search_paths=search_paths)
 
 
@@ -236,6 +265,30 @@ def rss(text: str, robot_name: Optional[str] = None):
     wrapped = _strip_markers(text)
     try:
         return compile_embedded(wrapped, robot_name=robot_name, search_paths=[base] if base else None)
+    except RSSVersionError as error:
+        # A version error can point into an imported file. Only remap spans
+        # belonging to this inline string back to the calling host file.
+        span = error.span
+        if not real_file or span is None or span.source_name:
+            raise
+        host = Path(real_file).read_text()
+        at = host.find(text)
+        if at < 0:
+            raise
+        lead = wrapped[:wrapped.find(text)].count("\n")
+        prefix = host[:at]
+        base_line = prefix.count("\n")
+        base_col = at - prefix.rfind("\n") - 1
+
+        def position(line, col):
+            relative = line - lead
+            return base_line + relative, col + (base_col if relative == 1 else 0)
+
+        start_line, start_col = position(span.start_line, span.start_col)
+        end_line, end_col = position(span.end_line, span.end_col)
+        mapped = SourceSpan(start_line, start_col, end_line, end_col, real_file)
+        options = {"backend": error.backend} if hasattr(error, "backend") else {}
+        raise type(error)(error.message, span=mapped, **options) from None
     except RSSSyntaxError as e:
         if real_file is None:
             raise
@@ -248,7 +301,7 @@ def rss(text: str, robot_name: Optional[str] = None):
         line = file_text[:at].count("\n") + (e.line - lead)
         col = e.col + (at - file_text.rfind("\n", 0, at) - 1 if e.line - lead == 1 else 0)
         host_lines = file_text.split("\n")
-        err = RSSSyntaxError(e.message, line, col, host_lines[line - 1] if 0 < line <= len(host_lines) else "")
+        err = RSSSyntaxError(e.message, line, col, host_lines[line - 1] if 0 < line <= len(host_lines) else "", real_file)
         err.file = real_file  # type: ignore[attr-defined]
         raise err from None
 

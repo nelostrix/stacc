@@ -1,0 +1,60 @@
+#usda 1.0
+(
+    defaultPrim = "pendulum"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+def Xform "pendulum"
+{
+    def Xform "base" (
+        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+    )
+    {
+        float physics:mass = 2
+        point3f physics:centerOfMass = (0, 0, 0)
+        float3 physics:diagonalInertia = (0.2, 0.2, 0.2)
+        quatf physics:principalAxes = (1, 0, 0, 0)
+        def Cube "housing"
+        {
+            double size = 1
+            double3 xformOp:scale = (0.4, 0.2, 0.1)
+            uniform token[] xformOpOrder = ["xformOp:scale"]
+            color3f[] primvars:displayColor = [(0.2, 0.4, 0.6)]
+        }
+    }
+    def Xform "arm" (
+        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+    )
+    {
+        double3 xformOp:translate = (0, 0, 0.3)
+        quatf xformOp:orient = (0.7071067812, 0, 0, 0.7071067812)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient"]
+        float physics:mass = 1
+        point3f physics:centerOfMass = (0.1, 0, 0)
+        float3 physics:diagonalInertia = (0.03, 0.04, 0.05)
+        quatf physics:principalAxes = (1, 0, 0, 0)
+        def Sphere "ball" (
+            prepend apiSchemas = ["PhysicsCollisionAPI"]
+        )
+        {
+            double radius = 0.04
+            color3f[] primvars:displayColor = [(0.8, 0.3, 0.1)]
+        }
+    }
+    def PhysicsRevoluteJoint "hinge"
+    {
+        rel physics:body0 = </pendulum/base>
+        rel physics:body1 = </pendulum/arm>
+        point3f physics:localPos0 = (0, 0, 0.3)
+        quatf physics:localRot0 = (0.7071067812, 0, 0, 0.7071067812)
+        point3f physics:localPos1 = (0, 0, 0)
+        quatf physics:localRot1 = (1, 0, 0, 0)
+        uniform token physics:axis = "Y"
+        float physics:lowerLimit = -90
+        float physics:upperLimit = 90
+    }
+    def PhysicsFixedJoint "__rss_root"
+    {
+        rel physics:body1 = </pendulum/base>
+    }
+}

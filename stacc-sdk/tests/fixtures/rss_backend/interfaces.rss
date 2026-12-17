@@ -1,0 +1,13 @@
+rss_version: "2.0";
+robot instrumented {
+    link base { mass: 2kg; }
+    link arm { mass: 1kg; }
+    link slide { mass: 500g; }
+    joint shoulder { parent: base; child: arm; type: revolute; axis: [0, 0, 1]; limits: [-90deg, 90deg]; }
+    joint extension { parent: arm; child: slide; type: prismatic; axis: [1, 0, 0]; limits: [0mm, 100mm]; }
+    command_interface shoulder_command { joint: shoulder; type: position; unit: deg; channel: position; }
+    state_interface shoulder_state { joint: shoulder; type: velocity; unit: "deg/s"; }
+    state_interface slide_state { joint: extension; type: effort; unit: N; }
+    imu body_imu { frame: base; sample_rate: 100Hz; }
+    camera wrist_camera { frame: slide; }
+}

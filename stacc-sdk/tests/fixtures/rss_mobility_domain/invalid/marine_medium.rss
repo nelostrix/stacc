@@ -1,0 +1,17 @@
+rss_version: "2.0";
+robot underwater {
+    link chassis { mass: 5kg; }
+    frame body_frame { parent: chassis; }
+    link part_1 { mass: 200g; }
+    joint joint_1 { parent: chassis; child: part_1; type: continuous; axis: [0, 1, 0]; }
+    link part_2 { mass: 200g; }
+    joint joint_2 { parent: chassis; child: part_2; type: continuous; axis: [0, 1, 0]; }
+    link part_3 { mass: 200g; }
+    joint joint_3 { parent: chassis; child: part_3; type: continuous; axis: [0, 1, 0]; }
+    link part_4 { mass: 200g; }
+    joint joint_4 { parent: chassis; child: part_4; type: continuous; axis: [0, 1, 0]; }
+    marine_propulsion thrusters {
+        base_frame: chassis; medium: air; fluid_density: 1025kg/m3; displaced_volume: 0.006m3;
+        propulsor stern { kind: thruster; frame: body_frame; direction: [1, 0, 0]; max_thrust: 30N; }
+    }
+}

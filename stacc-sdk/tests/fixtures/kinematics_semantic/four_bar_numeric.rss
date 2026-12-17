@@ -1,0 +1,18 @@
+rss_version: "2.0";
+robot parallelogram {
+  link ground { mass: 4kg; }
+  link crank { mass: 1kg; }
+  link coupler { mass: 2kg; }
+  link rocker { mass: 1kg; }
+  joint a { parent: ground; child: crank; type: revolute; axis: z; }
+  joint b { parent: crank; child: coupler; type: revolute; axis: z; }
+  joint c { parent: coupler; child: rocker; type: revolute; axis: z; }
+  joint d { parent: rocker; child: ground; type: revolute; axis: z; }
+  loop_constraint linkage {
+    mechanism: four_bar;
+    joints: [a, b, c, d];
+    lengths: [1m, 3m, 1m, 3m];
+    input_angle: 60deg;
+    branch: positive;
+  }
+}

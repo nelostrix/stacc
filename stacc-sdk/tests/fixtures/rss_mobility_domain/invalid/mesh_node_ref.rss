@@ -1,0 +1,19 @@
+rss_version: "2.0";
+robot spatial {
+    link base { mass: 1kg; }
+    material rubber { law: neo_hookean; density: 1100kg/m3; shear_modulus: 100kPa; bulk_modulus: 2MPa; }
+    deformable_body volume {
+        topology: tetrahedral; frame: base; material: rubber;
+        deformable_node a { position: [0mm, 0mm, 0mm]; }
+        deformable_node b { position: [10mm, 0mm, 0mm]; }
+        deformable_node c { position: [0mm, 10mm, 0mm]; }
+        deformable_node d { position: [0mm, 0mm, 10mm]; }
+        deformable_element cell { nodes: [a, b, c, d]; }
+        deformable_attachment clamp { node: a; frame: base; position: [0mm, 0mm, 0mm]; }
+    }
+    tendon_route cable {
+        body: volume; rest_length: 10mm; stiffness: 100N/m; damping: 1Ns/m; max_tension: 10N;
+        tendon_node_anchor start { node: a; }
+        tendon_node_anchor end { node: missing; }
+    }
+}

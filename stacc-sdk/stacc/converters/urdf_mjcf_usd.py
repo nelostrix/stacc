@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 
 from stacc.core.robot_base import Robot
+from stacc.converters.legacy_diagnostics import warn_legacy_export
 
 
 def _pose6(origin) -> list:
@@ -44,7 +45,8 @@ class ModelTranspiler:
 
     @staticmethod
     def robot_to_usd_spec(robot: Robot) -> Dict[str, Union[str, List[Dict]]]:
-        """Generate OpenUSD Stage prim hierarchy for Isaac Lab / Omniverse."""
+        """Return a legacy preview dictionary. This does not create a USD stage."""
+        warn_legacy_export(robot, "USD")
         prim_tree = {
             "stage_type": "UsdStage",
             "default_prim": f"/World/{robot.name}",
@@ -62,10 +64,19 @@ class ModelTranspiler:
                 "is_rigid_body": True
             })
 
+        joint_types = {
+            "fixed": "UsdPhysicsFixedJoint",
+            "revolute": "UsdPhysicsRevoluteJoint",
+            "continuous": "UsdPhysicsRevoluteJoint",
+            "prismatic": "UsdPhysicsPrismaticJoint",
+            "spherical": "UsdPhysicsSphericalJoint",
+        }
         for joint in robot.joints:
+            if joint.type not in joint_types:
+                raise ValueError(f"USD preview cannot represent joint {joint.name!r} of type {joint.type!r}")
             prim_tree["prims"].append({
                 "path": f"/World/{robot.name}/joints/{joint.name}",
-                "type": "UsdPhysicsRevoluteJoint" if joint.type == "revolute" else "UsdPhysicsPrismaticJoint",
+                "type": joint_types[joint.type],
                 "body0": f"/World/{robot.name}/{joint.parent_link}",
                 "body1": f"/World/{robot.name}/{joint.child_link}",
                 "axis": joint.axis
@@ -77,17 +88,18 @@ class ModelTranspiler:
     def robot_to_urdf(robot: Robot) -> str:
         """Convert a stacc Robot instance to URDF XML.
 
-        Produces a flat <robot><link/>...<joint/>...</robot> document that
-        round-trips through stacc.core.urdf_parser.load_urdf_string.
+        Produces a legacy flat URDF document. Use rss_compat for checked
+        RSS 2.0 exchange and explicit loss diagnostics.
         """
-        # stacc Joint types -> URDF joint types. URDF has no "spherical" type;
-        # "floating" is the closest equivalent (a 6-DOF free joint).
+        warn_legacy_export(robot, "URDF")
+        for joint in robot.joints:
+            if joint.type not in {"revolute", "prismatic", "continuous", "fixed"}:
+                raise ValueError(f"URDF cannot preserve joint {joint.name!r} of type {joint.type!r}")
         joint_type_map = {
             "revolute": "revolute",
             "prismatic": "prismatic",
             "continuous": "continuous",
             "fixed": "fixed",
-            "spherical": "floating",
         }
 
         urdf = ET.Element("robot", name=robot.name)
@@ -96,8 +108,8 @@ class ModelTranspiler:
             l_elem = ET.SubElement(urdf, "link", name=link.name)
 
             inertial = ET.SubElement(l_elem, "inertial")
-            ox, oy, oz = link.origin[:3]
-            ET.SubElement(inertial, "origin", xyz=f"{ox} {oy} {oz}", rpy="0 0 0")
+            ox, oy, oz, rr, rp, ry = _pose6(link.origin)
+            ET.SubElement(inertial, "origin", xyz=f"{ox} {oy} {oz}", rpy=f"{rr} {rp} {ry}")
             ET.SubElement(inertial, "mass", value=str(link.mass))
             i = link.inertia
             ET.SubElement(
@@ -111,8 +123,8 @@ class ModelTranspiler:
                 if geom is None:
                     continue
                 g_parent = ET.SubElement(l_elem, tag)
-                gx, gy, gz = geom.origin[:3]
-                ET.SubElement(g_parent, "origin", xyz=f"{gx} {gy} {gz}", rpy="0 0 0")
+                gx, gy, gz, rr, rp, ry = _pose6(geom.origin)
+                ET.SubElement(g_parent, "origin", xyz=f"{gx} {gy} {gz}", rpy=f"{rr} {rp} {ry}")
                 geometry_el = ET.SubElement(g_parent, "geometry")
                 if geom.shape == "box":
                     sx, sy, sz = geom.size
@@ -142,6 +154,11 @@ class ModelTranspiler:
             ET.SubElement(j_elem, "child", link=joint.child_link or "")
 
             ox, oy, oz, rr, rp, ry = _pose6(joint.origin)
+            # RSS places the child at the connection offset. URDF has just
+            # one joint origin, so use the same translation as MJCF.
+            offset = robot.get_connection_offset(joint.parent_link, joint.child_link)
+            if offset is not None:
+                ox, oy, oz = offset
             ET.SubElement(j_elem, "origin", xyz=f"{ox} {oy} {oz}", rpy=f"{rr} {rp} {ry}")
             ax, ay, az = joint.axis
             ET.SubElement(j_elem, "axis", xyz=f"{ax} {ay} {az}")
@@ -165,13 +182,13 @@ class ModelTranspiler:
     def robot_to_sdf(robot: Robot) -> str:
         """Convert a stacc Robot instance to Gazebo / Ignition SDF 1.8 XML format.
 
-        Produces a <sdf><model>...</model></sdf> document with full
-        inertial/visual/collision/joint-limit data (not just mass + axis)
-        that round-trips through stacc.core.urdf_parser.load_sdf.
+        Produces a legacy SDF document. Some fields and frame semantics
+        cannot be preserved. Use rss_compat for checked RSS 2.0 exchange.
         """
-        # stacc Joint types -> SDF joint types (mirror of the type_map in
-        # urdf_parser._parse_sdf_model, which maps SDF "ball"/"screw" back
-        # onto stacc's "spherical"/"revolute").
+        warn_legacy_export(robot, "SDF")
+        for joint in robot.joints:
+            if joint.type not in {"revolute", "prismatic", "continuous", "fixed", "spherical"}:
+                raise ValueError(f"SDF cannot preserve joint {joint.name!r} of type {joint.type!r}")
         joint_type_map = {
             "revolute": "revolute",
             "prismatic": "prismatic",

@@ -1,0 +1,19 @@
+rss_version: "2.0";
+robot mecanum_drive {
+    link base { mass: 5kg; }
+    link wheel_1 { mass: 200g; }
+    joint spin_1 { parent: base; child: wheel_1; type: continuous; }
+    link wheel_2 { mass: 200g; }
+    joint spin_2 { parent: base; child: wheel_2; type: continuous; }
+    link wheel_3 { mass: 200g; }
+    joint spin_3 { parent: base; child: wheel_3; type: continuous; }
+    link wheel_4 { mass: 200g; }
+    joint spin_4 { parent: base; child: wheel_4; type: continuous; }
+    mecanum_drive drive {
+        wheel_joints: [spin_1, spin_2, spin_3, spin_4];
+        wheel wheel_geom_1 { joint: spin_1; radius: 80mm; width: 25mm; roller_angle: 45deg; }
+        wheel wheel_geom_2 { joint: spin_2; radius: 80mm; width: 25mm; roller_angle: -45deg; }
+        wheel wheel_geom_3 { joint: spin_3; radius: 80mm; width: 25mm; roller_angle: 45deg; }
+        wheel wheel_geom_4 { joint: spin_4; radius: 80mm; width: 25mm; roller_angle: -45deg; }
+    }
+}

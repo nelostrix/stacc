@@ -1,0 +1,42 @@
+rss_version: "2.0";
+robot fixed_arm {
+    base: fixed;
+    link base_link {
+        mass: 8kg;
+        origin: [0mm, 0mm, 20mm, 0deg, 0deg, 0deg];
+        inertia { ixx: 0.08kgm2; iyy: 0.10kgm2; izz: 0.12kgm2; }
+        visual { shape: box; dimensions: [250mm, 200mm, 40mm]; color: [0.3, 0.4, 0.5, 1]; }
+        collision { shape: box; dimensions: [240mm, 190mm, 40mm]; }
+    }
+    link upper_arm {
+        mass: 2kg;
+        origin: [0mm, 0mm, 120mm, 0deg, 0deg, 0deg];
+        inertia { ixx: 0.018kgm2; iyy: 0.019kgm2; izz: 0.008kgm2; ixy: 0.001kgm2; }
+        visual { shape: cylinder; radius: 30mm; length: 240mm; origin: [0mm, 0mm, 120mm, 0deg, 0deg, 0deg]; }
+        collision { shape: cylinder; radius: 28mm; length: 235mm; origin: [0mm, 0mm, 120mm, 0deg, 0deg, 0deg]; }
+    }
+    link tool {
+        mass: 0.5kg;
+        origin: [0mm, 0mm, 15mm, 0deg, 0deg, 0deg];
+        inertia { ixx: 0.001kgm2; iyy: 0.0012kgm2; izz: 0.0008kgm2; }
+        visual { shape: sphere; radius: 20mm; }
+        collision { shape: sphere; radius: 18mm; }
+    }
+    link flange {
+        mass: 0.1kg;
+        inertia { ixx: 0.0001kgm2; iyy: 0.0001kgm2; izz: 0.0001kgm2; }
+    }
+    joint shoulder {
+        parent: base_link; child: upper_arm; type: revolute;
+        axis: [0, 0, 1]; origin: [0mm, 0mm, 40mm, 0deg, 0deg, 15deg];
+        limits: [-90deg, 90deg]; max_velocity: 120deg/s; max_effort: 40Nm;
+        damping: 0.2Nms/rad; friction: 0.1Nm;
+    }
+    joint elbow {
+        parent: upper_arm; child: tool; type: prismatic;
+        axis: [0, 1, 0]; origin: [0mm, 0mm, 240mm, 10deg, 0deg, 0deg];
+        limits: [0mm, 50mm]; max_velocity: 100mm/s; max_effort: 80N;
+        damping: 1Ns/m; friction: 2N;
+    }
+    joint flange_mount { parent: tool; child: flange; type: fixed; origin: [0mm, 0mm, 30mm, 0deg, 0deg, 0deg]; }
+}

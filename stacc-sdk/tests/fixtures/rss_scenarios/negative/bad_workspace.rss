@@ -1,0 +1,48 @@
+rss_version: "2.0";
+// A static inspection scenario. All poses use the named environment frame.
+component slide_defaults {
+    component_version: "1.0.0";
+    --travel: 100mm;
+}
+robot inspection_slide {
+    id: "urn:nelo:inspection-slide";
+    model: "Inspection Slide";
+    version: "1.2.0";
+    license: "Apache-2.0";
+    description: "A single-axis inspection stage";
+    description_links: ["https://example.org/slide"];
+    targets: [inspection];
+    link base { mass: 2kg; }
+    link carriage { mass: 1kg; }
+    joint slide {
+        use slide_defaults;
+        parent: base; child: carriage; type: prismatic;
+        axis: [1, 0, 0]; limits: [0mm, var(--travel)];
+    }
+    frame tip { parent: carriage; origin: [0mm, 0mm, 20mm, 0deg, 0deg, 0deg]; }
+    actuator drive {
+        joint: slide; type: linear_stage;
+        motor rotary {
+            rated_torque: 4Nm; peak_torque: 6Nm; max_speed: 20rad/s; power: 100W;
+            motor_curve continuous { regime: continuous; interpolation: linear;
+                motor_point stall { speed: 0rad/s; torque: 4Nm; }
+                motor_point rated { speed: 10rad/s; torque: 3Nm; }
+                motor_point top { speed: 20rad/s; torque: 0Nm; }
+            }
+        }
+    }
+    environment lab {
+        frame: world;
+        workspace { minimum: [-1m, -1m, 0m]; maximum: [-2m, 1m, 2m]; }
+        obstacle fixture { shape: box; dimensions: [100mm, 200mm, 30mm];
+            origin: [0mm, 0mm, 30mm, 0deg, 0deg, 0deg]; }
+        obstacle marker { shape: sphere; radius: 10mm;
+            origin: [100mm, 0mm, 30mm, 0deg, 0deg, 0deg]; }
+    }
+    task inspect {
+        environment: lab; timeout: 5s;
+        initial_joint_state start { joint: slide; position: 25mm; }
+        frame_goal measure { frame: tip; origin: [80mm, 0mm, 20mm, 0deg, 0deg, 0deg];
+            position_tolerance: 1mm; angle_tolerance: 1deg; }
+    }
+}

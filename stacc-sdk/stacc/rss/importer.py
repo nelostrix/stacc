@@ -42,6 +42,7 @@ from typing import Any, Dict, Iterator, List, Optional, Sequence, Union
 
 from stacc.rss.compiler import compile_robot, normalize
 from stacc.rss.parser import parse
+from stacc.rss.versions import require_runtime_version
 
 SUFFIX = ".rss"
 
@@ -119,8 +120,13 @@ def _component_properties(block: Any) -> Dict[str, Any]:
 
 def populate(module: types.ModuleType, path: Path, source: str) -> None:
     """Compile `source` (the text of `path`) and expose its robots and parts on `module`."""
-    doc = parse(source)
+    doc = parse(source, source_name=str(path))
     search = [path.resolve().parent]
+    if doc.format_version == "2.0":
+        from stacc.rss.model import build_model
+        for robot in doc.robots:
+            build_model(doc, robot_name=robot.name, search_paths=search)
+    require_runtime_version(doc.format_version, doc.version_span)
     robots = {r.name: compile_robot(r, doc.components, search) for r in doc.robots}
     ns = module.__dict__
     ns["source"] = source

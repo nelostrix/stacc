@@ -15,6 +15,7 @@ setup(
         "test": ["pytest>=8.0", "scipy>=1.10"],
         "hal": ["pyserial>=3.5", "smbus2>=0.4.0"],
         "sim": ["mujoco>=3.0.0", "glfw>=2.6.0"],
+        "usd": ["usd-core>=26.11"],
         "server": ["fastapi>=0.110.0", "uvicorn>=0.29.0", "websockets>=12.0"],
         "deploy": ["paramiko>=3.0.0"],
         "manufacturing": ["trimesh>=4.0.0"],

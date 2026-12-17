@@ -1,0 +1,77 @@
+rss_version: "2.0";
+robot assist_rig {
+    link base { mass: 10kg; }
+    link sprocket_a { mass: 200g; }
+    link sprocket_b { mass: 200g; }
+    link cuff { mass: 500g; }
+    link slide { mass: 300g; }
+    joint axle_a { type: continuous; parent: base; child: sprocket_a; axis: [0, 1, 0]; max_effort: 15Nm; max_velocity: 5rad/s; }
+    joint axle_b { type: continuous; parent: base; child: sprocket_b; axis: [0, 1, 0]; }
+    joint hinge { type: revolute; parent: base; child: cuff; axis: [1, 0, 0]; limits: [-1rad, 1rad]; }
+    joint adjust { type: prismatic; parent: cuff; child: slide; axis: [0, 0, 1]; limits: [0mm, 30mm]; }
+    locomotion {
+        tracked_drive tracks {
+            track_joints: [axle_a, axle_b]; base_frame: base;
+            track left { joint: axle_a; width: 100mm; contact_length: 200mm; sprocket_radius: 50mm; shoe_pitch: 10mm; shoe_count: 60; }
+            track right { joint: axle_b; width: 100mm; contact_length: 200mm; sprocket_radius: 50mm; }
+        }
+    }
+    belt_route terrain {
+        drive: tracks; track: left; friction: 0.5;
+        path: [[0mm, 0mm], [200mm, 0mm], [200mm, 100mm], [0mm, 100mm]];
+        profile: [[0mm, 0kPa, 0Pa], [50mm, 1kPa, 250Pa], [200mm, 4kPa, 1kPa]];
+    }
+    compliant_attachment brace {
+        joint: hinge; neutral: 0.1rad; stiffness: 10Nm/rad; damping: 2Nms/rad;
+        lever_arm: 100mm; pad_area: 100cm2; pressure_limit: 5kPa;
+        attachment_sample loaded { coordinate: 0.3rad; rate: 0.5rad/s; }
+        attachment_sample reverse { coordinate: -0.1rad; rate: -0.5rad/s; }
+    }
+    compliant_attachment cushion {
+        joint: adjust; neutral: 10mm; stiffness: 1000N/m; damping: 20Ns/m;
+        pad_area: 100cm2; pressure_limit: 5kPa;
+        attachment_sample loaded { coordinate: 20mm; rate: 0.1m/s; }
+    }
+    power_sources {
+        battery pack { voltage: 12V; current_limit: 5A; min_voltage: 9V; energy_capacity: 1Wh; state_of_charge: 0.5; max_temperature: 320K; }
+    }
+    actuators {
+        actuator traction {
+            joint: axle_a; transmission: box; power_source: pack; required_power: 20W;
+            motor prime {
+                rated_torque: 4Nm; max_speed: 10rad/s; efficiency: 0.8;
+                motor_curve envelope { regime: continuous; interpolation: linear;
+                    motor_point stall { speed: 0rad/s; torque: 4Nm; }
+                    motor_point free { speed: 10rad/s; torque: 0Nm; }
+                }
+            }
+        }
+    }
+    transmissions {
+        transmission box { input: traction; output: axle_a; ratio: 6; efficiency: 0.72; max_torque: 12Nm; }
+    }
+    gear_train reduction {
+        transmission: box;
+        gear_stage primary { mesh: external; input_teeth: 10; output_teeth: 20; efficiency: 0.9; }
+        gear_stage final { mesh: external; input_teeth: 12; output_teeth: 36; efficiency: 0.8; }
+    }
+    power_budget run { source: pack; power_load motor_load { actuator: traction; fraction: 1; } }
+    power_budget idle { source: pack; power_load motor_load { actuator: traction; fraction: 0; } }
+    power_cycle mission {
+        source: pack; internal_resistance: 1ohm; heat_capacity: 10J/K; cooling_time: 10s;
+        ambient_temperature: 300K; initial_temperature: 300K;
+        power_interval pull { budget: run; duration: 10s; }
+        power_interval wait { budget: idle; duration: 10s; }
+        power_interval resume { budget: run; duration: 10s; }
+    }
+    hybrid_mode travel { mobility: [tracks]; actuators: [traction]; initial: true; }
+    hybrid_mode parked { mobility: [tracks]; initial: false; }
+    mode_transition stop { source: travel; target: parked; event: halt; min_dwell: 8s; }
+    mode_transition start { source: parked; target: travel; event: restart; min_dwell: 10s; }
+    thermal_drive duty {
+        actuator: traction; train: reduction; cycle: mission; derate_start: 301K; cutoff: 305K;
+        drive_point outbound { interval: pull; mode: travel; shaft_speed: 4rad/s; shaft_torque: 1.4Nm; }
+        drive_point pause { interval: wait; mode: parked; transition: stop; shaft_speed: 0rad/s; shaft_torque: 0Nm; }
+        drive_point inbound { interval: resume; mode: travel; transition: start; shaft_speed: 4rad/s; shaft_torque: 1.2Nm; }
+    }
+}

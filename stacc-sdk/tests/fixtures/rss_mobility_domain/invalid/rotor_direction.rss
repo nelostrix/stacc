@@ -1,0 +1,19 @@
+rss_version: "2.0";
+robot aerial {
+    link chassis { mass: 5kg; }
+    frame body_frame { parent: chassis; }
+    link part_1 { mass: 200g; }
+    joint joint_1 { parent: chassis; child: part_1; type: continuous; axis: [0, 1, 0]; }
+    link part_2 { mass: 200g; }
+    joint joint_2 { parent: chassis; child: part_2; type: continuous; axis: [0, 1, 0]; }
+    link part_3 { mass: 200g; }
+    joint joint_3 { parent: chassis; child: part_3; type: continuous; axis: [0, 1, 0]; }
+    link part_4 { mass: 200g; }
+    joint joint_4 { parent: chassis; child: part_4; type: continuous; axis: [0, 1, 0]; }
+    aerial_propulsion lift {
+        base_frame: body_frame; medium: air; fluid_density: 1.2kg/m3;
+        rotor_joints: [joint_1, joint_2];
+        propulsor rotor_left { kind: rotor; frame: part_1; joint: joint_1; direction: [0, 0, 2]; diameter: 220mm; max_thrust: 15N; }
+        propulsor rotor_right { kind: rotor; frame: part_2; joint: joint_2; direction: [0, 0, 1]; diameter: 220mm; max_thrust: 15N; }
+    }
+}

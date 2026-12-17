@@ -1,0 +1,15 @@
+<mujoco model="pendulum">
+  <compiler angle="degree"/>
+  <worldbody>
+    <body name="base">
+      <inertial pos="0 0 0" mass="2" diaginertia="0.2 0.2 0.2"/>
+      <geom type="box" size=".2 .1 .05" contype="0" conaffinity="0" rgba=".2 .4 .6 1"/>
+      <body name="arm" pos="0 0 .3" quat=".7071067811865476 0 0 .7071067811865476">
+        <joint name="hinge" type="hinge" axis="0 1 0" range="-90 90" damping=".1" frictionloss=".02"/>
+        <inertial pos=".1 0 0" mass="1" diaginertia=".03 .04 .05"/>
+        <geom type="sphere" size=".04" rgba=".8 .3 .1 1"/>
+      </body>
+    </body>
+  </worldbody>
+  <actuator><motor name="drive" joint="hinge" gear="1"/></actuator>
+</mujoco>

@@ -1,0 +1,39 @@
+// A closed planar four-bar graph. This fixture makes no execution claim.
+rss_version: "2.0";
+robot four_bar {
+    link ground { mass: 3kg; }
+    link crank { mass: 0.4kg; }
+    link coupler { mass: 0.6kg; }
+    link rocker { mass: 0.5kg; }
+
+    joint input {
+        parent: ground;
+        child: crank;
+        type: revolute;
+        axis: [0, 0, 1];
+        origin: [0mm, 0mm, 0mm, 0deg, 0deg, 0deg];
+        limits: [-90deg, 90deg];
+    }
+    joint elbow {
+        parent: crank;
+        child: coupler;
+        type: revolute;
+        axis: [0, 0, 1];
+        origin: [120mm, 0mm, 0mm, 0deg, 0deg, 0deg];
+    }
+    joint output {
+        parent: coupler;
+        child: rocker;
+        type: revolute;
+        axis: [0, 0, 1];
+        origin: [240mm, 0mm, 0mm, 0deg, 0deg, 0deg];
+    }
+    joint closure {
+        parent: rocker;
+        child: ground;
+        type: revolute;
+        axis: [0, 0, 1];
+        origin: [160mm, 0mm, 0mm, 0deg, 0deg, 0deg];
+    }
+    loop_constraint four_bar_loop { joints: [input, elbow, output, closure]; }
+}

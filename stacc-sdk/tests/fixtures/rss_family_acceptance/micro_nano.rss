@@ -1,0 +1,8 @@
+rss_version: "2.0";
+// Micrometre-scale segmented body and material properties.
+robot micro_nano {
+    link base { mass: 1mg; visual { shape: box; dimensions: [200um, 120um, 40um]; } collision { shape: box; dimensions: [200um, 120um, 40um]; } }
+    frame mount { parent: base; }
+    material elastomer { law: linear_elastic; density: 1050kg/m3; young_modulus: 200kPa; poisson_ratio: 0.45; }
+    soft_body segment_body { frame: mount; material: elastomer; soft_segment proximal { length: 20um; radius: 4um; } soft_segment distal { length: 15um; radius: 3um; } }
+}

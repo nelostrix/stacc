@@ -1,0 +1,12 @@
+rss_version: "2.0";
+robot coupled {
+  link base { mass: 3kg; }
+  link drive { mass: 1kg; }
+  link follower { mass: 1kg; }
+  joint input { parent: base; child: drive; type: revolute; axis: z; limits: [-90deg, 90deg]; }
+  joint output { parent: base; child: follower; type: revolute; axis: z;
+    mimic: input; mimic_multiplier: -2; mimic_offset: 0deg; }
+  gear_constraint gears { joints: [input, output]; ratio: -2; }
+  coupling_constraint relation { joints: [input, output]; coefficients: [2, 1]; }
+  tendon_constraint cable { anchors: [drive, follower]; linear_stiffness: 100N/m; }
+}

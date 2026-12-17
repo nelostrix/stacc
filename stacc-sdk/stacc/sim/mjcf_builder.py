@@ -248,6 +248,32 @@ def robot_to_mjcf(robot, config) -> str:
     Processes the robot's link tree recursively, generating nested
     <body> elements with proper joints, inertials, and geometry.
     """
+    from stacc.converters.legacy_diagnostics import warn_legacy_export
+    warn_legacy_export(robot, "MJCF")
+    for joint in robot.joints:
+        if joint.type not in {"fixed", "revolute", "continuous", "prismatic", "spherical"}:
+            raise ValueError(f"MJCF cannot preserve joint {joint.name!r} of type {joint.type!r}")
+    explicit_rss = bool(getattr(robot, "rss_explicit_tree", False))
+    if explicit_rss:
+        for link in robot.links:
+            visual = link.visual.to_dict() if link.visual is not None else None
+            collision = link.collision.to_dict() if link.collision is not None else None
+            if visual is None and collision is not None:
+                raise ValueError(
+                    f"MuJoCo export does not yet support collision-only geometry on RSS link '{link.name}'"
+                )
+            if visual is not None and collision is not None and visual != collision:
+                raise ValueError(
+                    f"MuJoCo export does not yet support separate visual and collision geometry on RSS link '{link.name}'"
+                )
+            if any(abs(float(value)) > 1e-12 for value in link.origin[3:6]):
+                raise ValueError(
+                    f"MuJoCo export does not yet support rotated inertial frames on RSS link '{link.name}'"
+                )
+            if any(abs(float(value)) > 1e-12 for value in (link.inertia.ixy, link.inertia.ixz, link.inertia.iyz)):
+                raise ValueError(
+                    f"MuJoCo export does not yet support off-diagonal inertia on RSS link '{link.name}'"
+                )
     root = ET.Element("mujoco", model=robot.name)
     ET.SubElement(root, "compiler", angle="radian")
 
@@ -291,7 +317,12 @@ def robot_to_mjcf(robot, config) -> str:
         visited.add(link.name)
 
         # Create body element
-        body = ET.SubElement(parent_element, "body", name=link.name, pos=pos_str)
+        body_attrs = {"name": link.name, "pos": pos_str}
+        if joint_for_this is not None:
+            joint_origin = list(getattr(joint_for_this, "origin", None) or [])
+            if len(joint_origin) >= 6 and any(abs(float(value)) > 1e-12 for value in joint_origin[3:6]):
+                body_attrs["euler"] = " ".join(str(float(value)) for value in joint_origin[3:6])
+        body = ET.SubElement(parent_element, "body", **body_attrs)
 
         # Freejoint for mobile robot root
         if is_root and not robot.fixed_base:
@@ -305,20 +336,25 @@ def robot_to_mjcf(robot, config) -> str:
                 joint_order.append(joint_for_this.name)
 
         # Inertial
-        geo_origin = list(getattr(link.visual, "origin", None) or [0, 0, 0]) + [0, 0, 0]
+        if explicit_rss:
+            inertial_origin = list(getattr(link, "origin", None) or [0, 0, 0, 0, 0, 0]) + [0] * 6
+        else:
+            inertial_origin = list(getattr(link.visual, "origin", None) or [0, 0, 0]) + [0] * 6
         ET.SubElement(
             body,
             "inertial",
-            # Centre of mass at the geometry's centre, wherever it sits on the body.
-            pos=f"{geo_origin[0]} {geo_origin[1]} {geo_origin[2]}",
+            # Explicit RSS carries the inertial origin on the link; the legacy
+            # family compiler historically derives it from visual geometry.
+            pos=f"{inertial_origin[0]} {inertial_origin[1]} {inertial_origin[2]}",
             mass=str(link.mass),
             diaginertia=(f"{link.inertia.ixx} {link.inertia.iyy} {link.inertia.izz}"),
         )
 
         # Geometry
-        geom_attrs = _geom_attrs(link, color_idx[0], assets=materials)
-        color_idx[0] += 1
-        ET.SubElement(body, "geom", **geom_attrs)
+        if not explicit_rss or link.visual is not None:
+            geom_attrs = _geom_attrs(link, color_idx[0], assets=materials)
+            color_idx[0] += 1
+            ET.SubElement(body, "geom", **geom_attrs)
 
         flange = getattr(robot, "rss_arm_tip", None)
         if flange and link.name == flange[0]:

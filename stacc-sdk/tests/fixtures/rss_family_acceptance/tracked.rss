@@ -1,0 +1,14 @@
+rss_version: "2.0";
+// Tracked platform with two driven sprocket joints.
+robot tracked {
+    link base { mass: 1kg; visual { shape: box; dimensions: [200mm, 120mm, 40mm]; } collision { shape: box; dimensions: [200mm, 120mm, 40mm]; } }
+    link part_0 { mass: 1kg; visual { shape: sphere; radius: 10mm; } collision { shape: sphere; radius: 10mm; } }
+    link part_1 { mass: 1kg; visual { shape: sphere; radius: 10mm; } collision { shape: sphere; radius: 10mm; } }
+    joint joint_1 { parent: base; child: part_0; type: continuous; axis: [0, 1, 0]; origin: [0mm, -175mm, 0mm, 0deg, 0deg, 0deg]; }
+    joint joint_2 { parent: base; child: part_1; type: continuous; axis: [0, 1, 0]; origin: [0mm, 175mm, 0mm, 0deg, 0deg, 0deg]; }
+    tracked_drive drive { track_joints: [joint_1, joint_2];
+        base_frame: base;
+        track left { joint: joint_1; sprocket_radius: 40mm; width: 60mm; contact_length: 200mm; }
+        track right { joint: joint_2; sprocket_radius: 40mm; width: 60mm; contact_length: 200mm; }
+    }
+}

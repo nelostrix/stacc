@@ -1,0 +1,15 @@
+rss_version: "2.0";
+// Submerged vehicle with paired propellers and a sonar mount.
+robot underwater {
+    link base { mass: 1kg; visual { shape: box; dimensions: [200mm, 120mm, 40mm]; } collision { shape: box; dimensions: [200mm, 120mm, 40mm]; } }
+    link part_0 { mass: 1kg; visual { shape: sphere; radius: 10mm; } collision { shape: sphere; radius: 10mm; } }
+    link part_1 { mass: 1kg; visual { shape: sphere; radius: 10mm; } collision { shape: sphere; radius: 10mm; } }
+    joint joint_1 { parent: base; child: part_0; type: continuous; axis: [0, 0, 1]; origin: [0mm, -80mm, 40mm, 0deg, 0deg, 0deg]; }
+    joint joint_2 { parent: base; child: part_1; type: continuous; axis: [0, 0, 1]; origin: [0mm, 80mm, 40mm, 0deg, 0deg, 0deg]; }
+    marine_propulsion drive { propeller_joints: [joint_1, joint_2];
+        base_frame: base; medium: underwater; fluid_density: 1025kg/m3; displaced_volume: 2000cm3;
+        propulsor screw_1 { kind: propeller; frame: part_0; joint: joint_1; direction: [1, 0, 0]; diameter: 50mm; max_thrust: 8N; }
+        propulsor screw_2 { kind: propeller; frame: part_1; joint: joint_2; direction: [1, 0, 0]; diameter: 50mm; max_thrust: 8N; }
+    }
+    sensors { sonar rangefinder { frame: base; } }
+}

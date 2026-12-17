@@ -1,0 +1,14 @@
+rss_version: "2.0";
+robot frame_alignment {
+  link base {}
+  link arm {}
+  joint hinge { parent: base; child: arm; type: revolute; axis: z;
+    origin: [1m, 0m, 0m, 0deg, 0deg, 0deg]; }
+  frame target { parent: base; origin: [1m, 1m, 0m, 0deg, 0deg, 90deg]; }
+  frame tip { parent: arm; origin: [1m, 0m, 0m, 0deg, 0deg, 0deg]; }
+  moving_frame marker { parent: base; joint: hinge;
+    origin: [0m, 0m, 0m, 0deg, 0deg, 0deg]; }
+  frame marker_target { parent: base; origin: [0m, 0m, 0m, 0deg, 0deg, 90deg]; }
+  constraint alignment { type: frame; frames: [target, tip]; }
+  constraint marker_alignment { type: frame; frames: [marker, marker_target]; }
+}

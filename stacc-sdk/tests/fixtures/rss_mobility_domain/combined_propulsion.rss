@@ -1,0 +1,30 @@
+rss_version: "2.0";
+robot sampler {
+    link hull { mass: 10kg; }
+    material film {
+        law: neo_hookean; density: 1050kg/m3; shear_modulus: 100kPa; bulk_modulus: 1MPa;
+    }
+    marine_propulsion drive {
+        base_frame: hull; medium: underwater; fluid_density: 1025kg/m3;
+        displaced_volume: 0.01m3; center_of_buoyancy: [0m, 0m, 20mm];
+        propulsor screw {
+            kind: propeller; frame: hull; direction: [1, 0, 0]; diameter: 100mm; pitch: 60mm;
+            max_thrust: 30N; max_angular_speed: 200rad/s; max_torque: 2Nm;
+            thrust_sample idle { angular_speed: 0rad/s; thrust: 0N; }
+            thrust_sample full { angular_speed: 200rad/s; thrust: 30N; }
+        }
+    }
+    deformable_body membrane {
+        topology: membrane; frame: hull; material: film;
+        deformable_node a { position: [0mm, 0mm, 0mm]; }
+        deformable_node b { position: [20mm, 0mm, 0mm]; }
+        deformable_node c { position: [0mm, 30mm, 0mm]; }
+        deformable_element face { nodes: [a, b, c]; thickness: 0.5mm; }
+        deformable_attachment clamp { node: a; frame: hull; position: [0mm, 0mm, 0mm]; }
+    }
+    tendon_route cable {
+        body: membrane; rest_length: 30mm; stiffness: 100N/m; damping: 1Ns/m; max_tension: 10N;
+        tendon_node_anchor start { node: a; }
+        tendon_node_anchor end { node: c; }
+    }
+}

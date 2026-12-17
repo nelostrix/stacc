@@ -1,0 +1,46 @@
+rss_version: "2.0";
+robot bench {
+    id: "lab.bench";
+    model: "Bench";
+    version: "1.2.0";
+    license: "MIT";
+    base: fixed;
+    design_profile drawing {
+        autonomy: [manual, supervised]; coordination: [single, multi-robot];
+        structure: [rigid]; mobility: [stationary]; application: [drawing, inspection];
+        control_strategy: [position]; actuation: [electric]; policy_type: [scripted];
+    }
+    link table { mass: 2kg; }
+    link arm { mass: 750g; }
+    joint pivot { type: revolute; parent: table; child: arm; axis: [0, 0, 1]; }
+    fixture jig { frame: table; origin: [1cm, 0m, 0m, 0deg, 0deg, 90deg]; }
+    attachment adapter { frame: arm; origin: [0m, 0m, 1cm, 0rad, 0rad, 0rad]; }
+    end_effector pen { frame: arm; origin: [0m, 0m, 2cm, 0rad, 0rad, 0rad]; }
+    battery pack {
+        voltage: 12V; min_voltage: 9V; current_limit: 5A;
+        energy_capacity: 1Wh; state_of_charge: 0.5; max_temperature: 310K;
+    }
+    actuator motor_a { joint: pivot; power_source: pack; required_power: 20W; min_voltage: 10V; }
+    drive arm_drive { base_frame: table; joints: [pivot]; actuators: [motor_a]; }
+    bus fieldbus { protocol: "CAN"; }
+    command_interface setpoint { joint: pivot; type: position; unit: rad; sample_rate: 100Hz; }
+    state_interface encoder_a { joint: pivot; type: position; unit: rad; sample_rate: 50Hz; }
+    controller_mapping position_loop {
+        commands: [setpoint]; states: [encoder_a]; bus: fieldbus;
+        sample_rate: 50Hz; lifecycle: inactive;
+    }
+    power_budget run {
+        source: pack; reserve: 2W;
+        power_load arm_motor { actuator: motor_a; fraction: 1; }
+    }
+    power_budget idle {
+        source: pack;
+        power_load arm_motor { actuator: motor_a; fraction: 0; }
+    }
+    power_cycle drawing {
+        source: pack; internal_resistance: 1ohm; heat_capacity: 10J/K;
+        cooling_time: 10s; ambient_temperature: 300K; initial_temperature: 300K;
+        power_interval stroke { budget: run; duration: 10s; }
+        power_interval rest { budget: idle; duration: 10s; }
+    }
+}

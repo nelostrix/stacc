@@ -91,6 +91,9 @@ class Robot:
         self.links: List[Link] = []
         self.joints: List[Joint] = []
         self.sensors: List[Any] = []
+        # Optional fixed coordinate frames serialized by RIR. Entries use
+        # {name, parent, origin}; model compilers own validation semantics.
+        self.frames: List[Dict[str, Any]] = []
         self.end_effectors: List[Any] = []
         self.actuators: List[Any] = []
         self.time: float = 0.0

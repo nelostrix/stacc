@@ -1,0 +1,8 @@
+rss_version: "2.0";
+robot conflict {
+    link base {}
+    link arm {}
+    joint shoulder { parent: base; child: arm; type: revolute; }
+    command_interface first { joint: shoulder; type: position; unit: rad; }
+    command_interface second { joint: shoulder; type: position; unit: deg; }
+}

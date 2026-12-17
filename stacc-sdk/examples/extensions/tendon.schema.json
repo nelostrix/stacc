@@ -1,0 +1,26 @@
+{
+  "schema_id": "org.example.robot-mechanisms",
+  "version": "1.0",
+  "block_kind": "org::tendon_path",
+  "fields": {
+    "anchors": {
+      "kind": "array",
+      "item_kind": "symbol",
+      "reference_kind": "link",
+      "required": true,
+      "min_items": 2
+    },
+    "stiffness": {
+      "kind": "number",
+      "dimension": [0, 1, -2, 0, 0, 0],
+      "required": true,
+      "minimum": 0
+    },
+    "slack_length": {
+      "kind": "number",
+      "dimension": [1, 0, 0, 0, 0, 0],
+      "required": true,
+      "minimum": 0
+    }
+  }
+}

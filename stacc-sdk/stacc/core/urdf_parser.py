@@ -4,8 +4,8 @@ Reads URDF (Unified Robot Description Format) and SDF (Simulation
 Description Format) files and produces a stacc Robot object with full
 topology, geometry, inertial properties, and joint configurations.
 
-Supports:
-- All URDF joint types: revolute, continuous, prismatic, fixed, floating, planar
+Legacy Robot import supports:
+- Scalar and fixed URDF joints. Floating and planar joints are rejected.
 - All geometry types: box, cylinder, sphere, mesh (STL/DAE/OBJ references)
 - Full inertial properties: mass, inertia tensor, center of mass
 - Material/color definitions and references
@@ -188,11 +188,12 @@ def _parse_link(
         else:
             inertia = Inertia.from_box(mass, 0.05, 0.05, 0.05)
 
-        inertial_origin, _ = _parse_origin(inertial_el.find("origin"))
+        xyz, rpy = _parse_origin(inertial_el.find("origin"))
+        inertial_origin = xyz + rpy
     else:
         mass = 0.1  # virtual link — minimal mass
         inertia = Inertia.from_box(0.1, 0.01, 0.01, 0.01)
-        inertial_origin = [0, 0, 0]
+        inertial_origin = [0.0] * 6
 
     # ── Visual ──
     visual_el = link_element.find("visual")
@@ -202,6 +203,9 @@ def _parse_link(
     if visual_el is not None:
         geom_el = visual_el.find("geometry")
         visual_geom = _parse_geometry(geom_el, urdf_dir)
+        if visual_geom:
+            xyz, rpy = _parse_origin(visual_el.find("origin"))
+            visual_geom.origin = xyz + rpy
 
         # Material / color
         material_el = visual_el.find("material")
@@ -222,10 +226,14 @@ def _parse_link(
     collision_geom = None
     if collision_el is not None:
         collision_geom = _parse_geometry(collision_el.find("geometry"), urdf_dir)
+        if collision_geom:
+            xyz, rpy = _parse_origin(collision_el.find("origin"))
+            collision_geom.origin = xyz + rpy
 
     # ── Build Link ──
     link = Link(
         name=name,
+        origin=inertial_origin,
         mass=max(mass, 0.001),  # MuJoCo requires positive mass
         inertia=inertia,
         visual=visual_geom,
@@ -248,6 +256,8 @@ def _parse_joint(joint_element: ET.Element) -> Tuple[Joint, str, str, List[float
     """
     name = joint_element.get("name", "unnamed_joint")
     urdf_type = joint_element.get("type", "fixed")
+    if urdf_type not in {"revolute", "continuous", "prismatic", "fixed"}:
+        raise ValueError(f"Unsupported URDF joint {name!r} of type {urdf_type!r}")
 
     # Type mapping: URDF → stacc
     type_map = {
@@ -255,8 +265,6 @@ def _parse_joint(joint_element: ET.Element) -> Tuple[Joint, str, str, List[float
         "continuous": "continuous",
         "prismatic": "prismatic",
         "fixed": "fixed",
-        "floating": "continuous",  # approximate as free
-        "planar": "prismatic",  # approximate
     }
     stacc_type = type_map.get(urdf_type, "fixed")
 
@@ -355,6 +363,8 @@ def _parse_urdf_tree(robot_element: ET.Element, urdf_dir: str = "") -> Robot:
 
     This is the core parser that handles any URDF topology.
     """
+    from stacc.converters.legacy_diagnostics import warn_legacy_import
+    warn_legacy_import(robot_element, "URDF")
     robot_name = robot_element.get("name", "urdf_robot")
     robot = Robot(name=robot_name)
     robot.fixed_base = True  # URDF robots are fixed by default
@@ -515,6 +525,8 @@ def _parse_sdf_model(model_element: ET.Element, sdf_dir: str = "") -> Robot:
     - <geometry> is the same
     - <pose> replaces <origin> (format: "x y z roll pitch yaw")
     """
+    from stacc.converters.legacy_diagnostics import warn_legacy_import
+    warn_legacy_import(model_element, "SDF")
     robot_name = model_element.get("name", "sdf_robot")
     robot = Robot(name=robot_name)
     robot.fixed_base = True
@@ -575,6 +587,8 @@ def _parse_sdf_model(model_element: ET.Element, sdf_dir: str = "") -> Robot:
     for joint_el in model_element.findall("joint"):
         name = joint_el.get("name", "unnamed_joint")
         jtype = joint_el.get("type", "fixed")
+        if jtype not in {"revolute", "continuous", "prismatic", "fixed", "ball"}:
+            raise ValueError(f"Unsupported SDF joint {name!r} of type {jtype!r}")
 
         parent_el = joint_el.find("parent")
         child_el = joint_el.find("child")
@@ -634,7 +648,6 @@ def _parse_sdf_model(model_element: ET.Element, sdf_dir: str = "") -> Robot:
             "prismatic": "prismatic",
             "fixed": "fixed",
             "ball": "spherical",
-            "screw": "revolute",
         }
         stacc_type = type_map.get(jtype, "fixed")
 

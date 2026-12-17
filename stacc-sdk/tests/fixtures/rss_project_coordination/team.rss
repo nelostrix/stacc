@@ -1,0 +1,33 @@
+rss_version: "2.0";
+
+robot node {
+    link base { mass: 1kg; }
+}
+
+robot fleet {
+    project_assembly team {
+        robot_instance a { robot: node; }
+        robot_instance b { robot: node; }
+        robot_instance c { robot: node; }
+        attachment_point a_base { instance: a; frame: base; }
+        attachment_point b_base { instance: b; frame: base; }
+        attachment_point c_base { instance: c; frame: base; }
+        assembly_connection a_mount { parent: world; child: a_base; origin: [0m, 0m, 0m, 0deg, 0deg, 0deg]; }
+        assembly_connection b_mount { parent: world; child: b_base; origin: [1m, 0m, 0m, 0deg, 0deg, 0deg]; }
+        assembly_connection c_mount { parent: world; child: c_base; origin: [2m, 0m, 0m, 0deg, 0deg, 0deg]; }
+        communication_link ab { source: a; target: b; latency: 20ms; reliability: 0.99; }
+        communication_link bc { source: b; target: c; latency: 30ms; reliability: 0.98; }
+        communication_link ca { source: c; target: a; latency: 40ms; reliability: 0.97; }
+        coordination_group formation {
+            mode: leader_follower;
+            members: [a, b, c];
+            links: [ab, bc];
+            leader: a;
+        }
+        coordination_group voting {
+            mode: consensus;
+            members: [a, b, c];
+            links: [ab, bc, ca];
+        }
+    }
+}

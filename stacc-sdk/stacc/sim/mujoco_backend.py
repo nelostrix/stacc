@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Any, Dict, Optional
 
 import numpy as np
 import mujoco
-import mujoco.viewer
 
 from stacc.sim.backend import PhysicsBackend, register_backend
 from stacc.sim.mjcf_builder import robot_to_mjcf
@@ -89,7 +88,9 @@ class MuJoCoBackend(PhysicsBackend):
 
         if config.render:
             try:
-                self.viewer = mujoco.viewer.launch_passive(self.model, self.data)
+                # Headless MuJoCo installations can run physics without GLFW.
+                from mujoco import viewer
+                self.viewer = viewer.launch_passive(self.model, self.data)
                 print("   [mujoco] Viewer opened")
             except Exception as e:
                 print(f"   [mujoco] Could not open viewer: {e}")

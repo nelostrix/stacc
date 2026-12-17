@@ -1,0 +1,1 @@
+Survey panel in metres. The triangular face uses the declared paint texture.

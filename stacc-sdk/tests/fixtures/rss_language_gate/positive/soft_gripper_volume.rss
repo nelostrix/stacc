@@ -1,0 +1,22 @@
+// A volumetric compliant pad fixed to a gripper carrier.
+// The cable follows two mesh nodes. The mesh is a rest description only.
+rss_version: "2.0";
+robot compliant_pad {
+    link carrier { mass: 0.3kg; }
+    frame pad_mount { parent: carrier; origin: [0mm, 0mm, 25mm, 0deg, 0deg, 0deg]; }
+    material rubber { law: neo_hookean; density: 1100kg/m3; shear_modulus: 100kPa; bulk_modulus: 2MPa; }
+    deformable_body pad {
+        topology: tetrahedral; frame: pad_mount; material: rubber;
+        deformable_node root { position: [0mm, 0mm, 0mm]; }
+        deformable_node side_x { position: [10mm, 0mm, 0mm]; }
+        deformable_node side_y { position: [0mm, 10mm, 0mm]; }
+        deformable_node tip { position: [0mm, 0mm, 15mm]; }
+        deformable_element volume { nodes: [root, side_x, side_y, tip]; }
+        deformable_attachment clamp { node: root; frame: pad_mount; position: [0mm, 0mm, 0mm]; }
+    }
+    tendon_route cable {
+        body: pad; rest_length: 15mm; stiffness: 100N/m; damping: 1Ns/m; max_tension: 10N;
+        tendon_node_anchor base_anchor { node: root; }
+        tendon_node_anchor tip_anchor { node: tip; }
+    }
+}

@@ -1,0 +1,11 @@
+rss_version: "2.0";
+robot geared {
+  link base {}
+  link input_link {}
+  link output_link {}
+  joint input { parent: base; child: input_link; type: revolute; axis: z;
+    origin: [0m, 0m, 0m, 0deg, 0deg, 0deg]; }
+  joint output { parent: base; child: output_link; type: revolute; axis: z;
+    origin: [1m, 0m, 0m, 0deg, 0deg, 0deg]; }
+  gear_constraint gears { joints: [input, output]; ratio: -2; offset: 10deg; }
+}

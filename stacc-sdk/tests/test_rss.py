@@ -30,18 +30,45 @@ print("=" * 60 + "\n")
 def test_lexer_tokens():
     from stacc.rss.lexer import tokenize
 
-    toks = tokenize('robot "X" { reach: 650mm; ratio: 1.5m/s; tags: [a, "b"]; }')
+    toks = tokenize('robot "X" { reach: 650mm; ratio: 1.5m/s; accel: 2mm/s^2; voltage: 24V; rate: 400hz; tags: [a, "b"]; }')
     kinds = [t.kind for t in toks]
     assert kinds[:4] == ["IDENT", "STRING", "LBRACE", "IDENT"], kinds[:4]
 
     num_toks = [t for t in toks if t.kind == "NUMBER"]
     assert num_toks[0].value == 650.0 and num_toks[0].unit == "mm"
     assert num_toks[1].value == 1.5 and num_toks[1].unit == "m/s"
+    assert num_toks[2].value == 2.0 and num_toks[2].unit == "mm/s^2"
+    assert num_toks[3].value == 24.0 and num_toks[3].unit == "V"
+    assert num_toks[4].value == 400.0 and num_toks[4].unit == "hz"
 
     assert toks[-1].kind == "EOF"
 
 
 _run_legacy_check("Lexer — units, strings, arrays", test_lexer_tokens)
+
+
+def test_dimensioned_unit_normalization():
+    import math
+
+    from stacc.rss.units import ANGLE, ANGULAR_SPEED, LENGTH, POWER, quantity, require_dimension, UnitError
+
+    length = quantity(650, "mm")
+    assert length.dimension == LENGTH and abs(length.magnitude - 0.65) < 1e-12
+    angle = quantity(90, "deg")
+    assert angle.dimension == ANGLE and abs(angle.magnitude - math.pi / 2) < 1e-12
+    speed = quantity(60, "rpm")
+    assert speed.dimension == ANGULAR_SPEED and abs(speed.magnitude - 2 * math.pi) < 1e-12
+    assert abs(quantity(20, "degC").magnitude - 293.15) < 1e-12
+    assert abs(quantity(2, "kW").magnitude - 2000) < 1e-12
+    assert quantity(2, "kW").dimension == POWER
+    try:
+        require_dimension(2, "kg", LENGTH, field="link.length")
+        raise AssertionError("incompatible units should fail")
+    except UnitError:
+        pass
+
+
+_run_legacy_check("Units — dimensions and SI conversion", test_dimensioned_unit_normalization)
 
 
 def test_lexer_comments_and_errors():
@@ -94,6 +121,43 @@ def test_parser_nested_blocks():
 _run_legacy_check("Parser — nested blocks, labels, arrays", test_parser_nested_blocks)
 
 
+def test_parser_preserves_source_spans_and_rejects_duplicate_fields():
+    from stacc.rss.ast_nodes import IdentifierValue
+    from stacc.rss.parser import parse
+    from stacc.rss.errors import RSSSyntaxError
+
+    doc = parse(
+        'rss_version: "1.0";\nrobot arm {\n  link base { mass: 2kg; material: steel; note: "steel"; }\n}',
+        source_name="arm.rss",
+    )
+    robot = doc.robots[0]
+    link = robot.block.child("link")
+    assert doc.source_name == "arm.rss"
+    assert robot.span.start_line == 2
+    assert robot.span.end_line == 4
+    assert link.span.start_line == 3
+    assert link.property_spans["mass"].start_line == 3
+    assert link.properties["mass"].span.start_col > 0
+    assert isinstance(link.properties["material"], IdentifierValue)
+    assert link.properties["material"].span is not None
+    assert type(link.properties["note"]) is str
+
+    duplicate_sources = [
+        'robot arm { mass: 1kg; mass: 2kg; }',
+        'robot arm {} robot arm {}',
+        'component base {} component base {}',
+    ]
+    for source in duplicate_sources:
+        try:
+            parse(source)
+            raise AssertionError("duplicate declarations must be rejected")
+        except RSSSyntaxError as error:
+            assert "duplicate" in error.message
+
+
+_run_legacy_check("Parser — source spans and duplicate rejection", test_parser_preserves_source_spans_and_rejects_duplicate_fields)
+
+
 def test_parser_component_and_use():
     from stacc.rss.parser import parse
 
@@ -112,6 +176,288 @@ def test_parser_component_and_use():
 
 
 _run_legacy_check("Parser — component defs + use directive", test_parser_component_and_use)
+
+
+def test_rss_format_version_header():
+    import tempfile
+
+    from stacc.rss.compiler import compile_document
+    from stacc.rss.errors import RSSCompileError, RSSSyntaxError, RSSVersionError
+    from stacc.rss.embed import parse_embedded
+    from stacc.rss.parser import parse
+
+    doc = parse('rss_version: "1.0"; robot v1 { body { shape: box; } }')
+    assert doc.format_version == "1.0"
+    assert compile_document(doc).name == "v1"
+    assert parse("robot legacy { body { shape: box; } }").format_version is None
+
+    for source in (
+        'rss_version: "1.0"; rss_version: "1.0";',
+        'robot first {} rss_version: "1.0";',
+    ):
+        try:
+            parse(source)
+            raise AssertionError("expected RSSSyntaxError")
+        except RSSSyntaxError:
+            pass
+
+    try:
+        compile_document(parse('rss_version: "2.0"; robot future { link base {} }'))
+        raise AssertionError("expected unsupported version rejection")
+    except RSSCompileError as error:
+        assert "unsupported RSS version" in str(error)
+
+    same_version = '''<<<RSS>>>
+rss_version: "1.0";
+robot embedded_a {}
+<<</RSS>>>
+<<<RSS>>>
+rss_version: "1.0";
+robot embedded_b {}
+<<</RSS>>>'''
+    assert parse_embedded(same_version)[0].format_version == "1.0"
+    conflicting_versions = same_version.replace(
+        'rss_version: "1.0";\nrobot embedded_b {}',
+        'rss_version: "2.0";\nrobot embedded_b {}',
+    )
+    try:
+        parse_embedded(conflicting_versions)
+        raise AssertionError("expected conflicting embedded versions to fail")
+    except RSSCompileError as error:
+        assert "different format versions" in str(error)
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        library = Path(temp_dir) / "future.rss"
+        library.write_text('rss_version: "2.0"; component motor {}')
+        importing = parse('robot current { body {} use "future.rss:motor"; }', source_name="current.rss")
+        try:
+            compile_document(importing, search_paths=[Path(temp_dir)])
+            raise AssertionError("expected an unsupported imported version to fail")
+        except RSSVersionError as error:
+            assert "does not match" in str(error)
+            assert "'2.0'" in str(error) and "'1.0'" in str(error)
+            assert error.span.source_name == str(library)
+            assert error.span.start_col == 14
+            assert error.import_span.source_name == "current.rss"
+
+
+_run_legacy_check("Version header — accepts 1.0, preserves legacy, rejects unsupported", test_rss_format_version_header)
+
+
+def test_compile_explicit_rigid_tree():
+    from stacc.converters.urdf_mjcf_usd import ModelTranspiler
+    from stacc.core.urdf_parser import load_urdf_string
+    from stacc.core.rir import rir_from_dict, robot_to_rir
+    from stacc.rss.compiler import compile_document
+    from stacc.rss.errors import RSSCompileError
+    from stacc.rss.parser import parse
+
+    source = '''
+rss_version: "1.0";
+robot articulated_arm {
+    base: fixed;
+    link base_link {
+        mass: 5kg;
+        visual { shape: box; dimensions: [300mm, 300mm, 100mm]; }
+    }
+    link shoulder {
+        mass: 1kg;
+        visual { shape: box; dimensions: [80mm, 80mm, 200mm]; }
+    }
+    link tool {
+        mass: 0.2kg;
+        origin: [0, 0, 10mm, 0deg, 0deg, 0deg];
+        inertia { ixx: 0.001; iyy: 0.001; izz: 0.001; }
+    }
+    link sensor_mast {
+        mass: 0.1kg;
+        visual { shape: box; dimensions: [20mm, 20mm, 120mm]; }
+    }
+    joint shoulder_joint {
+        parent: base_link;
+        child: shoulder;
+        type: revolute;
+        axis: [0, 1, 0];
+        origin: [0, 0, 50mm, 0deg, 0deg, 15deg];
+        limits: [-90deg, 90deg];
+        max_velocity: 180deg/s;
+        max_effort: 20Nm;
+    }
+    joint tool_mount {
+        parent: shoulder;
+        child: tool;
+        type: fixed;
+    }
+    joint mast_mount {
+        parent: base_link;
+        child: sensor_mast;
+        type: fixed;
+    }
+    actuator shoulder_drive {
+        joint: shoulder_joint;
+        type: servo;
+        interface: can;
+        gear_ratio: 100;
+        current_limit: 500mA;
+    }
+    frame camera_mount { parent: sensor_mast; origin: [0, 0, 30mm, 0deg, 0deg, 0deg]; }
+    frame camera_optical { parent: camera_mount; origin: [0, 0, 10mm, 0deg, 0deg, 0deg]; }
+    sensors {
+        imu base_imu { frame: base_link; }
+        custom_sensor tool_probe { frame: camera_optical; }
+    }
+    appearance { #shoulder { color: "#ffffff"; } }
+}
+'''
+    robot = compile_document(parse(source))
+    assert robot.name == "articulated_arm"
+    assert robot.num_links == 4
+    assert robot.num_joints == 3
+    assert robot.dof == 1
+    assert robot.fixed_base
+    assert robot._links_by_name["shoulder"].visual.color == [1.0, 1.0, 1.0, 1.0]
+    revolute = next(j for j in robot.joints if j.name == "shoulder_joint")
+    assert abs(revolute.origin[2] - 0.05) < 1e-9
+    assert abs(revolute.max_velocity - 3.141592653589793) < 1e-9
+    assert robot.actuators[0].joint_name == "shoulder_joint"
+    assert abs(robot.actuators[0].current_limit - 0.5) < 1e-9
+    assert robot.sensors[0]._mount_position == "base_link"
+    assert [frame["name"] for frame in robot.frames] == ["camera_mount", "camera_optical"]
+    rir = robot_to_rir(robot)
+    assert set(rir["links"]) == {"base_link", "shoulder", "tool", "sensor_mast"}
+    assert len(rir["connections"]) == 3
+    assert len(rir["sensors"]) == 2
+    assert rir["sensors"][1]["kind"] == "custom_sensor"
+    assert rir["sensors"][1]["mount"] == "camera_optical"
+    assert [frame["name"] for frame in rir["frames"]] == ["camera_mount", "camera_optical"]
+    assert rir["frames"][1]["parent"] == "camera_mount"
+    restored = rir_from_dict(rir)
+    assert restored.frames == rir["frames"]
+    assert robot_to_rir(restored)["frames"] == rir["frames"]
+
+    # Verify the rigid structure round-trips through the currently supported URDF subset.
+    urdf_robot = load_urdf_string(ModelTranspiler.robot_to_urdf(robot))
+    assert {link.name for link in urdf_robot.links} == set(rir["links"])
+    assert {joint.name for joint in urdf_robot.joints} == {"shoulder_joint", "tool_mount", "mast_mount"}
+    roundtrip_shoulder = next(j for j in urdf_robot.joints if j.name == "shoulder_joint")
+    assert roundtrip_shoulder.type == "revolute"
+    assert abs(roundtrip_shoulder.origin[2] - 0.05) < 1e-9
+    assert abs(roundtrip_shoulder.origin[5] - 0.2617993877991494) < 1e-9
+    assert abs(roundtrip_shoulder.max_velocity - revolute.max_velocity) < 1e-9
+
+    from stacc.sim.engine import SimulationConfig
+    from stacc.sim.mjcf_builder import robot_to_mjcf
+
+    mjcf = robot_to_mjcf(robot, SimulationConfig())
+    shoulder_body = ET.fromstring(mjcf).find(".//body[@name='shoulder']")
+    assert shoulder_body is not None
+    assert shoulder_body.attrib["pos"] == "0.0 0.0 0.05"
+    assert abs(float(shoulder_body.attrib["euler"].split()[2]) - 0.2617993877991494) < 1e-9
+    tool_inertial = ET.fromstring(mjcf).find(".//body[@name='tool']/inertial")
+    assert tool_inertial is not None and tool_inertial.attrib["pos"] == "0.0 0.0 0.01"
+    try:
+        import mujoco
+    except ImportError:
+        pass
+    else:
+        mujoco.MjModel.from_xml_string(mjcf)
+
+    off_diagonal_robot = compile_document(parse(source.replace(
+        "izz: 0.001; }",
+        "izz: 0.001; ixy: 0.0001; }",
+    )))
+    try:
+        robot_to_mjcf(off_diagonal_robot, SimulationConfig())
+        raise AssertionError("expected unsupported MuJoCo inertia mapping to fail closed")
+    except ValueError as error:
+        assert "off-diagonal inertia" in str(error)
+
+    for invalid_source, message in (
+        (source.replace("child: shoulder;", "child: absent;"), "unknown link"),
+        (source.replace("max_effort: 20Nm;", "max_effort: 20N;"), "must use Nm"),
+        (source.replace("base: fixed;", "base: floating;"), "must be either 'fixed' or 'free'"),
+        (source.replace("axis: [0, 1, 0];", "axis: [1m, 0, 0];"), "axis is dimensionless"),
+        (source.replace("dimensions: [300mm, 300mm, 100mm];", 'dimensions: ["bad", 300mm, 100mm];'), "three 'dimensions'"),
+        (source.replace("izz: 0.001;", "izz: 0.001; ixy: 0.1;"), "must be positive definite"),
+        (source.replace("frame: camera_optical;", "frame: [camera_optical];"), "unknown frame"),
+        (source.replace("current_limit: 500mA;", "current_limit: 500mm;"), "must use A or mA"),
+        (source.replace("parent: sensor_mast;", "parent: camera_optical;"), "frame graph contains a cycle"),
+        (source.replace("parent: sensor_mast;", "parent: missing_link;"), "unknown parent link or frame"),
+    ):
+        try:
+            compile_document(parse(invalid_source))
+            raise AssertionError("expected invalid explicit model to fail")
+        except RSSCompileError as error:
+            assert message in str(error)
+
+
+_run_legacy_check("Explicit tree — branched links, joints, mounts, actuators and sensors", test_compile_explicit_rigid_tree)
+
+
+def test_backend_independent_model_accepts_general_kinematic_graphs():
+    import json
+
+    from stacc.rss import RSSCompileError, RSSModelError, build_model, compile_document, parse
+    from stacc.rss.model import RobotModel
+    from stacc.rss.units import LENGTH, MASS
+
+    source = '''
+    rss_version: "1.0";
+    robot parallel_mechanism {
+        link anchor { mass: 2kg; }
+        link left_arm { mass: 500g; }
+        link right_arm { mass: 500g; }
+        joint left_pivot { type: revolute; parent: anchor; child: left_arm; axis: [0, 0, 1]; }
+        joint right_pivot { type: revolute; parent: anchor; child: right_arm; axis: [0, 0, 1]; }
+        joint coupler { type: revolute; parent: left_arm; child: right_arm; }
+        constraints { rigid_loop parallel_bar { links: [left_arm, right_arm]; } }
+        soft_body bellows { material: silicone; thickness: 2mm; }
+        power_system { battery main { voltage: 24V; capacity: 5Ah; } }
+        appearance {
+            --opacity: calc(0.4 + 0.1);
+            #anchor { opacity: var(--opacity); }
+        }
+    }
+    '''
+    doc = parse(source, source_name="parallel.rss")
+    model = build_model(doc)
+    assert model.name == "parallel_mechanism"
+    assert len(model.links) == 3
+    assert len(model.joints) == 3
+    assert model.joints[-1].joint_type == "revolute"
+    assert model.constraints[0].name == "parallel_bar"
+    assert model.power_sources[0].name == "main"
+    assert model.links[0].properties["mass"].dimension == MASS
+    soft_body = next(element for element in model.elements if element.kind == "soft_body")
+    assert soft_body.properties["thickness"].dimension == LENGTH
+    serialized = json.loads(json.dumps(model.to_dict()))
+    restored = RobotModel.from_dict(serialized)
+    assert restored.to_dict() == model.to_dict()
+
+    # The existing STACC Robot adapter is deliberately tree-only. Language
+    # validation succeeds even when that particular projection cannot.
+    try:
+        compile_document(doc)
+        raise AssertionError("tree-only runtime projection should reject the looped graph")
+    except RSSCompileError:
+        pass
+
+    invalid = parse('robot bad { link base {} joint hinge { type: revolute; parent: base; child: missing; } }')
+    try:
+        build_model(invalid)
+        raise AssertionError("unknown joint links must fail semantic validation")
+    except RSSModelError as error:
+        assert "unknown child link" in str(error)
+
+    try:
+        build_model(parse("robot wrong_units { link base { mass: 2m; } }"))
+        raise AssertionError("semantic model validation must reject a length used as mass")
+    except RSSModelError as error:
+        assert "incompatible physical units" in str(error)
+
+
+_run_legacy_check("Semantic model — closed graphs and backend-independent feature data", test_backend_independent_model_accepts_general_kinematic_graphs)
+
 
 # ═══════ COMPILER ═══════
 
@@ -201,6 +547,60 @@ def test_compile_use_merge():
 
 
 _run_legacy_check("Compiler — component/use merge (factorybot.rss)", test_compile_use_merge)
+
+
+def test_compile_parameterized_component_scopes():
+    from stacc.rss.compiler import compile_document
+    from stacc.rss.parser import parse
+
+    doc = parse(
+        """
+        component segment_visual {
+            --segment-length: 100mm;
+            visual {
+                shape: cylinder;
+                radius: 5mm;
+                length: var(--segment-length);
+            }
+        }
+        robot arm {
+            link base { mass: 1kg; visual { shape: box; dimensions: [100mm, 100mm, 100mm]; } }
+            link upper {
+                mass: 1kg;
+                --segment-length: calc(200mm + 100mm);
+                use segment_visual;
+            }
+            link lower {
+                mass: 1kg;
+                --segment-length: calc((100mm + 200mm) / 2);
+                use segment_visual;
+            }
+            joint shoulder { type: fixed; parent: base; child: upper; }
+            joint elbow { type: fixed; parent: upper; child: lower; }
+        }
+        """
+    )
+    robot = compile_document(doc)
+    links = {link.name: link for link in robot.links}
+    assert abs(links["upper"].visual.length - 0.3) < 1e-12
+    assert abs(links["lower"].visual.length - 0.15) < 1e-12
+
+    from stacc.rss.errors import RSSCompileError
+    invalid = parse("""
+        robot invalid_expression {
+            link base { mass: 1kg; visual { shape: box; dimensions: [1m, 1m, 1m]; } }
+            link arm { mass: 1kg; --length: calc(1m + 1kg); visual { shape: cylinder; radius: 1mm; length: var(--length); } }
+            joint shoulder { type: fixed; parent: base; child: arm; }
+        }
+    """)
+    try:
+        compile_document(invalid)
+        raise AssertionError("incompatible dimensions in an expression must fail")
+    except RSSCompileError as error:
+        assert "matching physical dimensions" in str(error)
+
+
+_run_legacy_check("Compiler — reusable components with scoped parameters", test_compile_parameterized_component_scopes)
 
 
 def test_compile_cross_file_use():

@@ -1,0 +1,45 @@
+rss_version: "2.0";
+robot coordinate_lab {
+    link base {}
+    link fixed_tip {}
+    link hinge_tip {}
+    link spindle_tip {}
+    link slide_tip {}
+    link ball_tip {}
+    link plane_tip {}
+    link free_tip {}
+    link cardan_tip {}
+    link helix_tip {}
+    link screw_tip {}
+    joint mount { parent: base; child: fixed_tip; type: fixed; origin: [0m, 0m, 0m, 0rad, 0rad, 0rad]; }
+    joint hinge { parent: base; child: hinge_tip; type: revolute; axis: x; lower: -1rad; upper: 1rad; }
+    joint spindle { parent: base; child: spindle_tip; type: continuous; axis: y; }
+    joint slide { parent: base; child: slide_tip; type: prismatic; axis: z; min_position: -5cm; max_position: 10cm; }
+    joint ball {
+        parent: base; child: ball_tip; type: spherical;
+        coordinate_limits: [[-1rad, 1rad], [-2rad, 2rad], [-3rad, 3rad]];
+    }
+    joint table {
+        parent: base; child: plane_tip; type: planar; axis: z;
+        coordinate_limits: [[100mm, 200mm], [-50mm, 50mm], [-90deg, 90deg]];
+    }
+    joint free {
+        parent: base; child: free_tip; type: floating;
+        coordinate_limits: [[-1m, 1m], [-2m, 2m], [-3m, 3m], [-1rad, 1rad], [-1rad, 1rad], [-90deg, 90deg]];
+    }
+    joint cardan {
+        parent: base; child: cardan_tip; type: universal; axis: x; second_axis: [0, 1, 0];
+        coordinate_limits: [[-90deg, 90deg], [-45deg, 45deg]];
+    }
+    joint helix { parent: base; child: helix_tip; type: helical; axis: z; pitch: 5mm/rad; }
+    joint screw_joint { parent: base; child: screw_tip; type: screw; axis: z; lead: -4mm/rad; }
+    environment bench { frame: base; }
+    task inspect {
+        environment: bench;
+        initial_joint_state pan { joint: table; position: [15cm, 20mm, 90deg]; }
+        initial_joint_state orientation { joint: ball; position: [0rad, 90deg, 0rad]; }
+        initial_joint_state pose { joint: free; position: [10cm, 20cm, 30cm, 0rad, 0rad, -90deg]; }
+        initial_joint_state tilt { joint: cardan; position: [90deg, 0rad]; }
+        frame_goal inspect_tip { frame: plane_tip; origin: [15cm, 20mm, 0m, 0deg, 0deg, 90deg]; position_tolerance: 1mm; angle_tolerance: 1deg; }
+    }
+}

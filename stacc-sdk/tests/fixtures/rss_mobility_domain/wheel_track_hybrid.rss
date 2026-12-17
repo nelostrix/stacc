@@ -1,0 +1,22 @@
+rss_version: "2.0";
+robot hybrid_platform {
+    link chassis { mass: 12kg; }
+    link wheel_l { mass: 1kg; } link wheel_r { mass: 1kg; }
+    link belt_l { mass: 2kg; } link belt_r { mass: 2kg; }
+    joint wheel_l_joint { parent: chassis; child: wheel_l; type: continuous; }
+    joint wheel_r_joint { parent: chassis; child: wheel_r; type: continuous; }
+    joint belt_l_joint { parent: chassis; child: belt_l; type: continuous; }
+    joint belt_r_joint { parent: chassis; child: belt_r; type: continuous; }
+    differential_drive wheels {
+        wheel_joints: [wheel_l_joint, wheel_r_joint]; wheel_radius: 80mm; track_width: 400mm;
+        wheel left { joint: wheel_l_joint; radius: 80mm; width: 30mm; rotational_inertia: 0.01kgm2; rolling_resistance: 0.02; }
+        wheel right { joint: wheel_r_joint; radius: 80mm; width: 30mm; rotational_inertia: 0.01kgm2; rolling_resistance: 0.02; }
+    }
+    tracked_drive belts {
+        track_joints: [belt_l_joint, belt_r_joint];
+        track left_belt { joint: belt_l_joint; sprocket_radius: 90mm; width: 60mm; contact_length: 300mm;
+            shoe_pitch: 25mm; shoe_count: 40; tension: 200N; belt_speed_limit: 2m/s; }
+        track right_belt { joint: belt_r_joint; sprocket_radius: 90mm; width: 60mm; contact_length: 300mm;
+            shoe_pitch: 25mm; shoe_count: 40; tension: 200N; belt_speed_limit: 2m/s; }
+    }
+}

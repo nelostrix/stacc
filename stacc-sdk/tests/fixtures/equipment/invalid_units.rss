@@ -1,0 +1,8 @@
+rss_version: "2.0";
+robot bad_units {
+    link base {}
+    camera eye {
+        frame: base;
+        sample_rate: 10ms;
+    }
+}

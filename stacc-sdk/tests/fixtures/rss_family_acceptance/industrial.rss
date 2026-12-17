@@ -1,0 +1,10 @@
+rss_version: "2.0";
+// Two-axis serial arm with a motor at the base joint.
+robot industrial {
+    link base { mass: 1kg; visual { shape: box; dimensions: [200mm, 120mm, 40mm]; } collision { shape: box; dimensions: [200mm, 120mm, 40mm]; } }
+    link upper_arm { mass: 1kg; visual { shape: sphere; radius: 10mm; } collision { shape: sphere; radius: 10mm; } }
+    link tool { mass: 1kg; visual { shape: sphere; radius: 10mm; } collision { shape: sphere; radius: 10mm; } }
+    joint joint_1 { parent: base; child: upper_arm; type: revolute; axis: [0, 0, 1]; origin: [0mm, 0mm, 40mm, 0deg, 0deg, 0deg];  limits: [-90deg, 90deg]; }
+    joint joint_2 { parent: upper_arm; child: tool; type: revolute; axis: [0, 0, 1]; origin: [0mm, 0mm, 40mm, 0deg, 0deg, 0deg];  limits: [-90deg, 90deg]; }
+    actuator motor { joint: joint_1; type: servo; }
+}

@@ -1,0 +1,7 @@
+rss_version: "2.0";
+robot bad {
+    link base {
+        mass: 1kg;
+        inertia { ixx: 1kgm2; iyy: 1kgm2; izz: 5kgm2; }
+    }
+}

@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import math
 import time
+import xml.etree.ElementTree as ET
 
 import numpy as np
 
@@ -68,7 +69,7 @@ def solve(model, target, initial):
     return best[1], best[0], iterations
 
 
-def _trial(model, target, q, velocity_limits, profile):
+def _trial(model, target, q, velocity_limits, profile, motion=None):
     import mujoco as mj
 
     kp, kd = PROFILES[profile]
@@ -85,7 +86,10 @@ def _trial(model, target, q, velocity_limits, profile):
     violations = set()
     peak_speed = peak_effort = 0.0
     samples = []
+    if motion is not None:
+        motion[profile] = [data.qpos.tolist()]
     low, high = model.jnt_range.T
+    obstacle = mj.mj_name2id(model, mj.mjtObj.mjOBJ_GEOM, "nelo_trial_box")
     for i in range(1, round(DURATION_S / dt) + 1):
         u = min(1.0, i * dt / RAMP_S)
         data.ctrl[:] = q * (u * u * (3 - 2 * u))
@@ -106,6 +110,8 @@ def _trial(model, target, q, velocity_limits, profile):
         # interface (~1e-17 m) is not penetration.
         if data.ncon and np.any(data.contact.dist < -1e-9):
             violations.add("penetration")
+            if obstacle >= 0 and np.any(data.contact.geom[data.contact.dist < -1e-9] == obstacle):
+                violations.add("obstacle")
         if i % 10 == 0:
             # mj_step integrates qpos after updating site_xpos.
             mj.mj_fwdPosition(model, data)
@@ -116,6 +122,8 @@ def _trial(model, target, q, velocity_limits, profile):
                 settled_since = i * dt
             if i % 100 == 0:
                 samples.append([i * dt, *site.xpos.tolist()])
+                if motion is not None:
+                    motion[profile].append(data.qpos.tolist())
     held = settled_since is not None and settled_since <= DURATION_S - HOLD_S + 1e-9
     return {
         "profile": profile, "kp": kp, "kd": kd, "achieved_m": site.xpos.tolist(),
@@ -125,11 +133,49 @@ def _trial(model, target, q, velocity_limits, profile):
     }
 
 
-def evaluate(xml, limits, target):
+def apply_conditions(xml, conditions):
+    """Add test fixtures only to a private copy of the active arm's MJCF."""
+    if conditions is None:
+        return xml
+    if not isinstance(conditions, dict) or conditions.keys() - {"payload_kg", "obstacle"}:
+        raise ValueError("Unsupported arm test conditions")
+    mass = conditions.get("payload_kg")
+    if type(mass) not in (int, float) or not (mass == 0 or 0.001 <= mass <= 100):
+        raise ValueError("Use an unloaded arm or a payload from 0.001 to 100 kg")
+    root = ET.fromstring(xml)
+    world = root.find("worldbody")
+    if mass:
+        # Inertia of a solid sphere centred at the flange. No contact surface
+        # is inferred from mass alone. The gripper and its joints are unchanged.
+        tip = next((b for b in world.iter("body") if b.find("site[@name='rss_flange']") is not None), None)
+        if tip is None:
+            raise ValueError("This arm has no RSS flange")
+        pos = tip.find("site[@name='rss_flange']").get("pos", "0 0 0")
+        payload = ET.SubElement(tip, "body", name="nelo_trial_payload", pos=pos)
+        inertia = 0.4 * float(mass) * 0.025**2
+        ET.SubElement(payload, "inertial", pos="0 0 0", mass=str(float(mass)),
+                      diaginertia=" ".join([str(inertia)] * 3))
+    if "obstacle" in conditions:
+        box = conditions["obstacle"]
+        if not isinstance(box, dict) or set(box) != {"center_m", "size_m"}:
+            raise ValueError("Specify a world-space box centre and full dimensions in metres")
+        center, size = target_xyz(box["center_m"]), target_xyz(box["size_m"])
+        if np.any(size < 0.001) or np.any(size > 100):
+            raise ValueError("Box dimensions must be between 0.001 and 100 metres")
+        ET.SubElement(world, "geom", name="nelo_trial_box", type="box",
+                      pos=" ".join(map(str, center.tolist())),
+                      size=" ".join(map(str, (size / 2).tolist())))
+    elif not mass:
+        raise ValueError("Omit conditions for unloaded trials")
+    return ET.tostring(root, encoding="unicode")
+
+
+def evaluate(xml, limits, target, conditions=None, *, include_motion=False):
     """Simulate both candidates from rest. Neither changes the live model."""
     import mujoco as mj
 
     start = time.perf_counter()
+    xml = apply_conditions(xml, conditions)
     model = mj.MjModel.from_xml_string(xml)
     if abs(model.opt.timestep - 0.001) > 1e-10:
         raise ValueError("Arm evaluation requires a 1 ms simulation step")
@@ -138,7 +184,8 @@ def evaluate(xml, limits, target):
         raise ValueError("Arm evaluation requires positive finite joint speed limits")
     q, residual, iterations = solve(model, target, model.qpos0)
     solved = q is not None and residual <= 0.001
-    trials = [_trial(model, target, q, speeds, profile) for profile in PROFILES] if solved else []
+    motion = {"joints": [model.joint(i).name for i in range(model.njnt)]} if include_motion and solved else None
+    trials = [_trial(model, target, q, speeds, profile, motion) for profile in PROFILES] if solved else []
     return {
         "schema": "stacc.reach.v1", "mode": "simulation", "engine": "mujoco",
         "engine_version": mj.__version__, "mjcf_sha256": hashlib.sha256(xml.encode()).hexdigest(),
@@ -147,4 +194,6 @@ def evaluate(xml, limits, target):
         "ramp_s": RAMP_S, "step_s": model.opt.timestep, "ik_solved": solved,
         "ik_error_m": residual, "iterations": iterations, "trials": trials,
         "elapsed_ms": round(1000 * (time.perf_counter() - start), 2),
+        **({"motion": motion} if motion is not None else {}),
+        **({"conditions": conditions} if conditions is not None else {}),
     }

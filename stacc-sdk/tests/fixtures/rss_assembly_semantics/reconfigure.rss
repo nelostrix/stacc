@@ -1,0 +1,38 @@
+// A wheeled platform and lift share a releasable tool connector.
+// Mode transitions describe events and dwell bounds without executing them.
+rss_version: "2.0";
+robot hybrid_dock {
+    link chassis { mass: 10kg; }
+    link left_wheel { mass: 0.5kg; }
+    link right_wheel { mass: 0.5kg; }
+    link rotor { mass: 0.2kg; }
+    link tool { mass: 0.3kg; }
+    joint left_axle { parent: chassis; child: left_wheel; type: continuous; axis: y; }
+    joint right_axle { parent: chassis; child: right_wheel; type: continuous; axis: y; }
+    joint lift_axle { parent: chassis; child: rotor; type: continuous; axis: z; }
+    joint tool_mount { parent: chassis; child: tool; type: fixed; }
+    differential_drive ground { wheel_joints: [left_axle, right_axle]; wheel_radius: 80mm; track_width: 350mm; }
+    aerial_propulsion lift { rotor_joints: [lift_axle]; }
+    actuator wheel_motor { joint: left_axle; type: servo; }
+    actuator lift_motor { joint: lift_axle; type: servo; }
+    hybrid_mode rolling { mobility: [ground]; actuators: [wheel_motor]; initial: true; connections: [tool_dock]; }
+    hybrid_mode flying { mobility: [lift]; actuators: [lift_motor]; initial: false; connections: [alternate_dock]; }
+    mode_transition takeoff { source: rolling; target: flying; event: takeoff_requested; min_dwell: 500ms; }
+    mode_transition landing { source: flying; target: rolling; event: landed; min_dwell: 250ms; }
+    modular_interface chassis_port {
+        frame: chassis; standard: "dock-v1"; polarity: female; latch: releasable;
+        max_force: 100N; max_torque: 8Nm; protocol: can; voltage: 24V; current_limit: 10A;
+    }
+    modular_interface tool_port {
+        frame: tool; standard: "dock-v1"; polarity: male; latch: releasable;
+        max_force: 80N; max_torque: 6Nm; protocol: can; voltage: 24V; current_limit: 5A;
+    }
+    module_connection tool_dock {
+        parent: chassis_port; child: tool_port;
+        origin: [0mm, 0mm, 20mm, 0deg, 0deg, 0deg];
+    }
+    module_connection alternate_dock {
+        parent: chassis_port; child: tool_port;
+        origin: [0mm, 0mm, 40mm, 0deg, 0deg, 0deg];
+    }
+}

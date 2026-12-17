@@ -1,0 +1,17 @@
+rss_version: "2.0";
+// Differential-drive platform with a mounted arm and camera.
+robot service {
+    link base { mass: 1kg; visual { shape: box; dimensions: [200mm, 120mm, 40mm]; } collision { shape: box; dimensions: [200mm, 120mm, 40mm]; } }
+    link left_wheel { mass: 0.5kg; visual { shape: cylinder; radius: 80mm; length: 30mm; origin: [0mm, 0mm, 0mm, 90deg, 0deg, 0deg]; } collision { shape: cylinder; radius: 80mm; length: 30mm; origin: [0mm, 0mm, 0mm, 90deg, 0deg, 0deg]; } }
+    link right_wheel { mass: 0.5kg; visual { shape: cylinder; radius: 80mm; length: 30mm; origin: [0mm, 0mm, 0mm, 90deg, 0deg, 0deg]; } collision { shape: cylinder; radius: 80mm; length: 30mm; origin: [0mm, 0mm, 0mm, 90deg, 0deg, 0deg]; } }
+    joint joint_1 { parent: base; child: left_wheel; type: continuous; axis: [0, 1, 0]; origin: [0mm, -175mm, 0mm, 0deg, 0deg, 0deg]; }
+    joint joint_2 { parent: base; child: right_wheel; type: continuous; axis: [0, 1, 0]; origin: [0mm, 175mm, 0mm, 0deg, 0deg, 0deg]; }
+    differential_drive drive { wheel_joints: [joint_1, joint_2]; wheel_radius: 80mm; track_width: 350mm;
+        base_frame: base;
+        wheel left { joint: joint_1; radius: 80mm; width: 30mm; }
+        wheel right { joint: joint_2; radius: 80mm; width: 30mm; }
+    }
+    link arm { mass: 1kg; visual { shape: sphere; radius: 10mm; } collision { shape: sphere; radius: 10mm; } }
+    joint arm_joint { parent: base; child: arm; type: revolute; axis: [0, 1, 0]; origin: [0mm, 0mm, 80mm, 0deg, 0deg, 0deg]; limits: [-90deg, 90deg]; }
+    sensors { camera head_camera { frame: arm; } }
+}

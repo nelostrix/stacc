@@ -1,0 +1,407 @@
+{
+  "records": [
+    {
+      "fixture": "interfaces.rss",
+      "record": {
+        "adapter": "ros2-interfaces",
+        "adapter_version": "1.1.0",
+        "artifacts_sha256": {
+          "CMakeLists.txt": "348687a877219548e9fc608ee5d954f311709f3cec804867f3261b47df0c5498",
+          "msg/JointChannel.msg": "dffb92f0f32617c2daccdb1a9531b27d33155f7e93008fcae2fdb8eb6b189382",
+          "msg/SensorBodyImuSample.msg": "18f39b579c22b9a61e652a66de74eaa14d2c9109fdeeccb2e5a061bc2ee919c8",
+          "msg/SensorWristCameraSample.msg": "652aa7145c9a41f0934bed3d1870c487fd2f052ba8ed607ff98ba2babd41c29d",
+          "package.xml": "d4175860f8bd0ed0de496ef291c9ba75f6b8e298a0b832f863a0c8f276f09287",
+          "rss_mappings.json": "6c07718befefd15ae1bd98891dc36c2c3b326be7d963597f1ee9f4be0d4c6c58"
+        },
+        "checks": [
+          {
+            "name": "adapter_assessment",
+            "passed": true
+          },
+          {
+            "name": "generate_interface_package",
+            "passed": true
+          },
+          {
+            "name": "verify_interface_contract",
+            "passed": true
+          }
+        ],
+        "diagnostics": [
+          {
+            "code": "RSS-ROS2-SENSOR-RUNTIME",
+            "col": 5,
+            "file": null,
+            "line": 11,
+            "message": "Message schema only; sensor encoding, calibration, timing and publication remain external",
+            "path": "imu.body_imu",
+            "severity": "warning"
+          },
+          {
+            "code": "RSS-ROS2-SENSOR-METADATA",
+            "col": 5,
+            "file": null,
+            "line": 11,
+            "message": "Sensor fields remain in RSS and are not encoded in the message: sample_rate",
+            "path": "imu.body_imu",
+            "severity": "warning"
+          },
+          {
+            "code": "RSS-ROS2-SENSOR-RUNTIME",
+            "col": 5,
+            "file": null,
+            "line": 12,
+            "message": "Message schema only; sensor encoding, calibration, timing and publication remain external",
+            "path": "camera.wrist_camera",
+            "severity": "warning"
+          }
+        ],
+        "hardware_acceptance": "unverified",
+        "model_sha256": "c537d1836a87d837c448722c0e3e47a69ec8182075b3fc8cec9bbde577fc4849",
+        "runtime": {},
+        "schema": "rss-target-acceptance/2.0",
+        "scope": "offline",
+        "status": "passed",
+        "target": "ros2-interfaces-offline",
+        "target_version": "1.1.0",
+        "verification": "verified"
+      }
+    },
+    {
+      "fixture": "rigid.rss",
+      "record": {
+        "adapter": "ros2",
+        "adapter_version": "1.1.0",
+        "artifacts_sha256": {
+          "CMakeLists.txt": "fedbcaa6fe23b164d8946253b1e446c5488ca2cca01a0e59ff6ed70034bd4fdd",
+          "launch/display.launch.py": "472d6a05d6dac7c6d79dfc3c2833fd7e35ef71acecb86525ab233d9f07f51c56",
+          "package.xml": "ab4e0bd06e3ec6957790f9bd9bda932d7599ea41140c39a18426759dde472346",
+          "urdf/robot.urdf": "c7ca56c9dd6d4bd82711970ca35fd5686bd696ee51c42009b701fe8593805fc5"
+        },
+        "checks": [
+          {
+            "name": "adapter_assessment",
+            "passed": true
+          },
+          {
+            "name": "generate_description_package",
+            "passed": true
+          },
+          {
+            "name": "verify_description_and_launch",
+            "passed": true
+          }
+        ],
+        "diagnostics": [],
+        "hardware_acceptance": "unverified",
+        "model_sha256": "0099679b7aa4be108306daa2d71fbc1299e07067d70eceaf91f09a825df65ed8",
+        "runtime": {},
+        "schema": "rss-target-acceptance/2.0",
+        "scope": "offline",
+        "status": "passed",
+        "target": "ros2-description-offline",
+        "target_version": "1.1.0",
+        "verification": "verified"
+      }
+    },
+    {
+      "fixture": "rigid.rss",
+      "record": {
+        "adapter": "urdf",
+        "adapter_version": "1.1.0",
+        "artifacts_sha256": {
+          "description.xml": "c7ca56c9dd6d4bd82711970ca35fd5686bd696ee51c42009b701fe8593805fc5"
+        },
+        "checks": [
+          {
+            "name": "adapter_assessment",
+            "passed": true
+          },
+          {
+            "name": "export_description",
+            "passed": true
+          },
+          {
+            "name": "exchange_round_trip",
+            "passed": true
+          }
+        ],
+        "diagnostics": [],
+        "hardware_acceptance": "unverified",
+        "model_sha256": "0099679b7aa4be108306daa2d71fbc1299e07067d70eceaf91f09a825df65ed8",
+        "runtime": {},
+        "schema": "rss-target-acceptance/2.0",
+        "scope": "offline",
+        "status": "passed",
+        "target": "urdf-exchange-offline",
+        "target_version": "1.1.0",
+        "verification": "verified"
+      }
+    },
+    {
+      "fixture": "rigid.rss",
+      "record": {
+        "adapter": "sdf",
+        "adapter_version": "1.1.0",
+        "artifacts_sha256": {
+          "description.xml": "4d90c3c6076b60ebe9605488447cc0529eedbb63e479240c9a8cf48db065d86b"
+        },
+        "checks": [
+          {
+            "name": "adapter_assessment",
+            "passed": true
+          },
+          {
+            "name": "export_description",
+            "passed": true
+          },
+          {
+            "name": "exchange_round_trip",
+            "passed": true
+          }
+        ],
+        "diagnostics": [],
+        "hardware_acceptance": "unverified",
+        "model_sha256": "0099679b7aa4be108306daa2d71fbc1299e07067d70eceaf91f09a825df65ed8",
+        "runtime": {},
+        "schema": "rss-target-acceptance/2.0",
+        "scope": "offline",
+        "status": "passed",
+        "target": "sdf-exchange-offline",
+        "target_version": "1.1.0",
+        "verification": "verified"
+      }
+    },
+    {
+      "fixture": "rigid.rss",
+      "record": {
+        "adapter": "mjcf",
+        "adapter_version": "1.1.0",
+        "artifacts_sha256": {
+          "description.xml": "92face54d7fe97e5cdeaa68668a73329107dff3d2895a263a01bee93542bc2e9"
+        },
+        "checks": [
+          {
+            "name": "adapter_assessment",
+            "passed": true
+          },
+          {
+            "name": "export_description",
+            "passed": true
+          },
+          {
+            "name": "exchange_round_trip",
+            "passed": true
+          }
+        ],
+        "diagnostics": [],
+        "hardware_acceptance": "unverified",
+        "model_sha256": "0099679b7aa4be108306daa2d71fbc1299e07067d70eceaf91f09a825df65ed8",
+        "runtime": {},
+        "schema": "rss-target-acceptance/2.0",
+        "scope": "offline",
+        "status": "passed",
+        "target": "mjcf-fixed-tree-offline",
+        "target_version": "1.1.0",
+        "verification": "verified"
+      }
+    },
+    {
+      "fixture": "rigid.rss",
+      "record": {
+        "adapter": "usd",
+        "adapter_version": "1.1.0",
+        "artifacts_sha256": {
+          "description.xml": "2ee93f8b251bba5c7541bfb4d5fbf91a4d43805a5239435904672cf3739dcd30"
+        },
+        "checks": [
+          {
+            "name": "adapter_assessment",
+            "passed": true
+          },
+          {
+            "name": "export_description",
+            "passed": true
+          },
+          {
+            "name": "exchange_round_trip",
+            "passed": true
+          },
+          {
+            "name": "identify_openusd_bindings",
+            "passed": true
+          },
+          {
+            "name": "verify_authored_usd_fields",
+            "passed": true
+          }
+        ],
+        "diagnostics": [],
+        "hardware_acceptance": "unverified",
+        "model_sha256": "0099679b7aa4be108306daa2d71fbc1299e07067d70eceaf91f09a825df65ed8",
+        "runtime": {
+          "openusd": "0.26.11"
+        },
+        "schema": "rss-target-acceptance/2.0",
+        "scope": "offline",
+        "status": "passed",
+        "target": "usd-scene-offline",
+        "target_version": "1.1.0",
+        "verification": "verified"
+      }
+    },
+    {
+      "fixture": "rigid.rss",
+      "record": {
+        "adapter": "mjcf",
+        "adapter_version": "1.1.0",
+        "artifacts_sha256": {
+          "description.xml": "92face54d7fe97e5cdeaa68668a73329107dff3d2895a263a01bee93542bc2e9"
+        },
+        "checks": [
+          {
+            "name": "adapter_assessment",
+            "passed": true
+          },
+          {
+            "name": "load_pinned_mujoco_model",
+            "passed": true
+          },
+          {
+            "name": "verify_compiled_mujoco_fields",
+            "passed": true
+          }
+        ],
+        "diagnostics": [],
+        "hardware_acceptance": "unverified",
+        "model_sha256": "0099679b7aa4be108306daa2d71fbc1299e07067d70eceaf91f09a825df65ed8",
+        "runtime": {
+          "mujoco": "4.1.0"
+        },
+        "schema": "rss-target-acceptance/2.0",
+        "scope": "offline",
+        "status": "passed",
+        "target": "mujoco-model-load-offline",
+        "target_version": "4.1.0",
+        "verification": "verified"
+      }
+    },
+    {
+      "fixture": "interfaces.rss",
+      "record": {
+        "adapter": "ros2-interfaces",
+        "adapter_version": "1.1.0",
+        "artifacts_sha256": {
+          "CMakeLists.txt": "348687a877219548e9fc608ee5d954f311709f3cec804867f3261b47df0c5498",
+          "msg/JointChannel.msg": "dffb92f0f32617c2daccdb1a9531b27d33155f7e93008fcae2fdb8eb6b189382",
+          "msg/SensorBodyImuSample.msg": "18f39b579c22b9a61e652a66de74eaa14d2c9109fdeeccb2e5a061bc2ee919c8",
+          "msg/SensorWristCameraSample.msg": "652aa7145c9a41f0934bed3d1870c487fd2f052ba8ed607ff98ba2babd41c29d",
+          "package.xml": "d4175860f8bd0ed0de496ef291c9ba75f6b8e298a0b832f863a0c8f276f09287",
+          "rss_mappings.json": "6c07718befefd15ae1bd98891dc36c2c3b326be7d963597f1ee9f4be0d4c6c58"
+        },
+        "checks": [
+          {
+            "name": "adapter_assessment",
+            "passed": true
+          },
+          {
+            "name": "generate_interface_package",
+            "passed": true
+          },
+          {
+            "name": "verify_interface_contract",
+            "passed": true
+          },
+          {
+            "name": "configure_with_ament_rosidl_stubs",
+            "passed": true
+          }
+        ],
+        "diagnostics": [
+          {
+            "code": "RSS-ROS2-SENSOR-RUNTIME",
+            "col": 5,
+            "file": null,
+            "line": 11,
+            "message": "Message schema only; sensor encoding, calibration, timing and publication remain external",
+            "path": "imu.body_imu",
+            "severity": "warning"
+          },
+          {
+            "code": "RSS-ROS2-SENSOR-METADATA",
+            "col": 5,
+            "file": null,
+            "line": 11,
+            "message": "Sensor fields remain in RSS and are not encoded in the message: sample_rate",
+            "path": "imu.body_imu",
+            "severity": "warning"
+          },
+          {
+            "code": "RSS-ROS2-SENSOR-RUNTIME",
+            "col": 5,
+            "file": null,
+            "line": 12,
+            "message": "Message schema only; sensor encoding, calibration, timing and publication remain external",
+            "path": "camera.wrist_camera",
+            "severity": "warning"
+          }
+        ],
+        "hardware_acceptance": "unverified",
+        "model_sha256": "c537d1836a87d837c448722c0e3e47a69ec8182075b3fc8cec9bbde577fc4849",
+        "runtime": {
+          "cmake": "cmake version 4.5.1"
+        },
+        "schema": "rss-target-acceptance/2.0",
+        "scope": "offline",
+        "status": "passed",
+        "target": "ros2-interfaces-cmake-offline",
+        "target_version": "1.0.0",
+        "verification": "verified"
+      }
+    },
+    {
+      "fixture": "rigid.rss",
+      "record": {
+        "adapter": "ros2",
+        "adapter_version": "1.1.0",
+        "artifacts_sha256": {
+          "CMakeLists.txt": "fedbcaa6fe23b164d8946253b1e446c5488ca2cca01a0e59ff6ed70034bd4fdd",
+          "launch/display.launch.py": "472d6a05d6dac7c6d79dfc3c2833fd7e35ef71acecb86525ab233d9f07f51c56",
+          "package.xml": "ab4e0bd06e3ec6957790f9bd9bda932d7599ea41140c39a18426759dde472346",
+          "urdf/robot.urdf": "c7ca56c9dd6d4bd82711970ca35fd5686bd696ee51c42009b701fe8593805fc5"
+        },
+        "checks": [
+          {
+            "name": "adapter_assessment",
+            "passed": true
+          },
+          {
+            "name": "generate_description_package",
+            "passed": true
+          },
+          {
+            "name": "verify_description_and_launch",
+            "passed": true
+          },
+          {
+            "name": "configure_with_ament_stubs",
+            "passed": true
+          }
+        ],
+        "diagnostics": [],
+        "hardware_acceptance": "unverified",
+        "model_sha256": "0099679b7aa4be108306daa2d71fbc1299e07067d70eceaf91f09a825df65ed8",
+        "runtime": {
+          "cmake": "cmake version 4.5.1"
+        },
+        "schema": "rss-target-acceptance/2.0",
+        "scope": "offline",
+        "status": "passed",
+        "target": "ros2-description-cmake-offline",
+        "target_version": "1.0.0",
+        "verification": "verified"
+      }
+    }
+  ],
+  "schema": "rss-acceptance-evidence/2.0"
+}

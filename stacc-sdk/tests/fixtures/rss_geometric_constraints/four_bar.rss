@@ -1,0 +1,18 @@
+rss_version: "2.0";
+robot planar_linkage {
+  link ground {}
+  link crank {}
+  link coupler {}
+  link rocker {}
+  joint a { parent: ground; child: crank; type: revolute; axis: z;
+    origin: [3m, 0m, 0m, 0deg, 0deg, 0deg]; }
+  joint b { parent: crank; child: coupler; type: revolute; axis: z;
+    origin: [1m, 0m, 0m, 0deg, 0deg, 0deg]; }
+  joint c { parent: coupler; child: rocker; type: revolute; axis: z;
+    origin: [-3m, 0m, 0m, 0deg, 0deg, 0deg]; }
+  joint d { parent: rocker; child: ground; type: revolute; axis: z;
+    origin: [1m, 0m, 0m, 0deg, 0deg, 0deg]; }
+  loop_constraint linkage {
+    mechanism: four_bar; joints: [a, b, c, d]; lengths: [1m, 3m, 1m, 3m];
+  }
+}

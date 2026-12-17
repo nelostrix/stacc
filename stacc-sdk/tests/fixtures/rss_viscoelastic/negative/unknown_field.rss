@@ -1,0 +1,19 @@
+rss_version: "2.0";
+// A rigid carrier with a segmented pad. The two terms relax shear and bulk.
+robot visco_pad {
+    link carrier { mass: 0.3kg; }
+    frame pad_mount { parent: carrier; }
+    material pad_material {
+        law: linear_viscoelastic;
+        density: 1100kg/m3;
+        young_modulus: 300kPa;
+        poisson_ratio: 0.25;
+        relaxation_term fast { time: 1s; viscosity: 1Pa*s; shear_fraction: 0.2; bulk_fraction: 0.1; }
+        relaxation_term slow { time: 10s; shear_fraction: 0.3; bulk_fraction: 0.15; }
+    }
+    soft_body pad {
+        frame: pad_mount; material: pad_material;
+        soft_segment proximal { length: 20mm; radius: 4mm; }
+        soft_segment distal { length: 15mm; radius: 3mm; }
+    }
+}

@@ -1,0 +1,10 @@
+rss_version: "2.0";
+robot closed {
+  link a { mass: 1kg; }
+  link b { mass: 1kg; }
+  link c { mass: 1kg; }
+  joint ab { parent: a; child: b; type: revolute; axis: z; }
+  joint bc { parent: b; child: c; type: revolute; axis: z; }
+  joint ca { parent: c; child: a; type: revolute; axis: z; }
+  loop_constraint closure { joints: [ab, bc, ca]; }
+}

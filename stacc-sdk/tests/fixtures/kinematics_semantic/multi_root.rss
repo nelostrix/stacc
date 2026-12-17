@@ -1,0 +1,9 @@
+rss_version: "2.0";
+robot independent {
+  link base_a { mass: 2kg; }
+  link tip_a { mass: 1kg; }
+  link base_b { mass: 2kg; }
+  link tip_b { mass: 1kg; }
+  joint joint_a { parent: base_a; child: tip_a; type: continuous; axis: z; }
+  joint joint_b { parent: base_b; child: tip_b; type: fixed; }
+}

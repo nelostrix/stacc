@@ -1,0 +1,58 @@
+rss_version: "2.0";
+robot servo_station {
+    link base { mass: 3kg; }
+    link arm { mass: 1kg; }
+    joint shoulder { type: revolute; parent: base; child: arm; }
+    frame wrist_mount { parent: arm; origin: [0mm, 0mm, 100mm, 0deg, 0deg, 0deg]; }
+
+    sensors {
+        camera wrist_camera {
+            frame: wrist_mount;
+            sample_rate: 30Hz;
+            latency: 15ms;
+            fov_h: 90deg;
+            power_source: supply;
+            required_power: 8W;
+            min_voltage: 20V;
+            max_voltage: 28V;
+            calibration { scale: 1; offset: 0deg; frame: wrist_mount; }
+            noise { distribution: gaussian; unit: "deg"; stddev: 0.1deg; bias: 0deg; }
+        }
+    }
+    actuator shoulder_drive {
+        joint: shoulder;
+        type: servo;
+        transmission: reducer;
+        power_source: supply;
+        required_power: 100W;
+        motor {
+            rated_torque: 4Nm;
+            peak_torque: 8Nm;
+            rated_speed: 60rpm;
+            max_speed: 120rpm;
+            torque_constant: 0.2Nm/A;
+            resistance: 0.5ohm;
+            inductance: 2mH;
+            current_limit: 10A;
+            efficiency: 0.9;
+        }
+    }
+    transmission reducer { input: shoulder_drive; output: shoulder; ratio: 20; efficiency: 0.95; backlash: 0.1deg; }
+    power_system {
+        battery supply {
+            voltage: 24V;
+            min_voltage: 20V;
+            max_voltage: 28V;
+            current_limit: 20A;
+            power: 400W;
+            capacity: 5Ah;
+            energy_capacity: 120Wh;
+            state_of_charge: 0.8;
+        }
+    }
+    interfaces {
+        hardware_interface bus { protocol: can; }
+        command_interface shoulder_position { joint: shoulder; type: position; unit: rad; min: -90deg; max: 90deg; hardware: bus; }
+        state_interface shoulder_feedback { joint: shoulder; type: position; unit: deg; hardware: bus; }
+    }
+}

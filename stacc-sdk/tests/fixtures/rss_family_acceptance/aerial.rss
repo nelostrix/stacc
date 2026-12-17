@@ -1,0 +1,20 @@
+rss_version: "2.0";
+// Four independently rotating vertical rotor joints.
+robot aerial {
+    link base { mass: 1kg; visual { shape: box; dimensions: [200mm, 120mm, 40mm]; } collision { shape: box; dimensions: [200mm, 120mm, 40mm]; } }
+    link part_0 { mass: 1kg; visual { shape: sphere; radius: 10mm; } collision { shape: sphere; radius: 10mm; } }
+    link part_1 { mass: 1kg; visual { shape: sphere; radius: 10mm; } collision { shape: sphere; radius: 10mm; } }
+    link part_2 { mass: 1kg; visual { shape: sphere; radius: 10mm; } collision { shape: sphere; radius: 10mm; } }
+    link part_3 { mass: 1kg; visual { shape: sphere; radius: 10mm; } collision { shape: sphere; radius: 10mm; } }
+    joint joint_1 { parent: base; child: part_0; type: continuous; axis: [0, 0, 1]; origin: [100mm, 100mm, 20mm, 0deg, 0deg, 0deg]; }
+    joint joint_2 { parent: base; child: part_1; type: continuous; axis: [0, 0, 1]; origin: [100mm, -100mm, 20mm, 0deg, 0deg, 0deg]; }
+    joint joint_3 { parent: base; child: part_2; type: continuous; axis: [0, 0, 1]; origin: [-100mm, 100mm, 20mm, 0deg, 0deg, 0deg]; }
+    joint joint_4 { parent: base; child: part_3; type: continuous; axis: [0, 0, 1]; origin: [-100mm, -100mm, 20mm, 0deg, 0deg, 0deg]; }
+    aerial_propulsion drive { rotor_joints: [joint_1, joint_2, joint_3, joint_4];
+        base_frame: base; medium: air;
+        propulsor rotor_1 { kind: rotor; frame: part_0; joint: joint_1; direction: [0, 0, 1]; diameter: 70mm; max_thrust: 12N; }
+        propulsor rotor_2 { kind: rotor; frame: part_1; joint: joint_2; direction: [0, 0, 1]; diameter: 70mm; max_thrust: 12N; }
+        propulsor rotor_3 { kind: rotor; frame: part_2; joint: joint_3; direction: [0, 0, 1]; diameter: 70mm; max_thrust: 12N; }
+        propulsor rotor_4 { kind: rotor; frame: part_3; joint: joint_4; direction: [0, 0, 1]; diameter: 70mm; max_thrust: 12N; }
+    }
+}

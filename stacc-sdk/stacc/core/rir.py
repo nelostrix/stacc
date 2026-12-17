@@ -9,8 +9,8 @@ which simulator or hardware target consumes it downstream.
     SDF  ─┼─► RIR ─┬─► MuJoCo / Bullet (simulation)
     code ─┘        └─► HAL / deployment (real hardware)
 
-RIR captures the graph (links, joints, connections), attached sensors, and
-attached actuators. It does not capture Python callbacks (on_update/
+RIR captures the graph (links, joints, connections), fixed coordinate
+frames, attached sensors, and attached actuators. It does not capture Python callbacks (on_update/
 on_start/on_stop) or live runtime state (joint positions/velocities at a
 given instant) — those belong to a running Robot instance, not to its
 portable description.
@@ -22,6 +22,7 @@ speaking directly to robot-specific code.
 from __future__ import annotations
 
 import json
+import math
 from typing import Any, Dict, List, Optional
 
 from stacc.core.joint import Joint
@@ -29,6 +30,52 @@ from stacc.core.link import Link
 from stacc.core.robot_base import Robot
 
 RIR_VERSION = "0.1"
+
+
+def _validate_frames(frames: Any, link_names: set[str]) -> List[Dict[str, Any]]:
+    """Validate the fixed-frame graph before it enters or leaves RIR.
+
+    RIR stores frame poses as ``[x, y, z, roll, pitch, yaw]`` in SI units
+    relative to either a link, another frame, or ``world``. Keeping this check
+    at the interchange boundary prevents malformed graphs from reaching a
+    simulator or hardware adapter.
+    """
+    if not isinstance(frames, list):
+        raise ValueError("RIR frames must be a list")
+
+    normalized: List[Dict[str, Any]] = []
+    names: set[str] = set()
+    required = {"name", "parent", "origin"}
+    for index, frame in enumerate(frames):
+        if not isinstance(frame, dict) or set(frame) != required:
+            raise ValueError(f"RIR frame {index} must contain only name, parent, and origin")
+        name, parent, origin = frame["name"], frame["parent"], frame["origin"]
+        if not isinstance(name, str) or not name.strip() or name == "world":
+            raise ValueError(f"RIR frame {index} has an invalid name")
+        if name in names or name in link_names:
+            raise ValueError(f"RIR frame name '{name}' conflicts with another model element")
+        if not isinstance(parent, str) or not parent:
+            raise ValueError(f"RIR frame '{name}' has an invalid parent")
+        if not isinstance(origin, (list, tuple)) or len(origin) != 6:
+            raise ValueError(f"RIR frame '{name}' origin must contain six values")
+        if any(type(value) not in (int, float) or not math.isfinite(value) for value in origin):
+            raise ValueError(f"RIR frame '{name}' origin values must be finite numbers")
+        names.add(name)
+        normalized.append({"name": name, "parent": parent, "origin": list(origin)})
+
+    by_name = {frame["name"]: frame for frame in normalized}
+    for frame in normalized:
+        if frame["parent"] not in link_names and frame["parent"] not in by_name and frame["parent"] != "world":
+            raise ValueError(f"RIR frame '{frame['name']}' references unknown parent {frame['parent']!r}")
+        seen: set[str] = set()
+        current = frame["name"]
+        while current in by_name:
+            if current in seen:
+                raise ValueError(f"RIR frame graph contains a cycle at '{current}'")
+            seen.add(current)
+            current = by_name[current]["parent"]
+
+    return normalized
 
 
 class Actuator:
@@ -130,15 +177,30 @@ def robot_to_rir(robot: Robot, actuators: Optional[List[Actuator]] = None) -> Di
         if link.name not in links:
             links[link.name] = link.to_dict()
 
-    return {
+    flange = getattr(robot, "rss_arm_tip", None)
+    height = getattr(robot, "spawn_height", None)
+    data = {
+        **({"spawn_height_m": height} if height is not None else {}),
+        **({"rss_flange": {"link": flange[0], "offset_z_m": flange[1]}} if flange else {}),
         "rir_version": RIR_VERSION,
         "name": robot.name,
         "fixed_base": robot.fixed_base,
         "links": links,
         "connections": connections,
-        "sensors": [s.to_dict() for s in robot.sensors],
-        "actuators": [a.to_dict() for a in (actuators or [])],
+        "sensors": [s.to_dict() for s in robot.sensors] + list(getattr(robot, "_rir_sensor_metadata", [])),
+        "actuators": [a.to_dict() for a in (
+            actuators if actuators is not None else getattr(robot, "actuators", [])
+        )],
     }
+    frames = getattr(robot, "frames", None)
+    if frames is None:
+        # Compatibility with Robot-like objects created before frames became
+        # a first-class model field.
+        frames = getattr(robot, "rss_frames", getattr(robot, "_rir_frames", []))
+    frames = _validate_frames(frames, set(links))
+    if frames:
+        data["frames"] = frames
+    return data
 
 
 def rir_from_dict(data: Dict[str, Any]) -> Robot:
@@ -162,8 +224,24 @@ def rir_from_dict(data: Dict[str, Any]) -> Robot:
         joint = Joint.from_dict(conn["joint"])
         robot.connect(conn["parent"], conn["child"], joint, offset=conn.get("offset"))
 
+    if "spawn_height_m" in data:
+        height = data["spawn_height_m"]
+        if type(height) not in (int, float) or not math.isfinite(height) or height <= 0:
+            raise ValueError("Invalid model spawn height")
+        robot.spawn_height = height
+    if "rss_flange" in data:
+        flange = data["rss_flange"]
+        if (not isinstance(flange, dict) or set(flange) != {"link", "offset_z_m"}
+                or not robot.fixed_base or not isinstance(flange["link"], str)
+                or flange["link"] not in robot._links_by_name
+                or type(flange["offset_z_m"]) not in (int, float)
+                or not math.isfinite(flange["offset_z_m"]) or flange["offset_z_m"] <= 0):
+            raise ValueError("Invalid fixed-arm RSS flange")
+        robot.rss_arm_tip = (flange["link"], flange["offset_z_m"])
+
     robot.actuators = [Actuator.from_dict(a) for a in data.get("actuators", [])]
     robot._rir_sensor_metadata = list(data.get("sensors", []))
+    robot.frames = _validate_frames(data.get("frames", []), set(robot._links_by_name))
 
     return robot
 

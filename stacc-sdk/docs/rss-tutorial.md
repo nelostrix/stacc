@@ -1,11 +1,14 @@
-# RSS Tutorial — A Complete Guide to Robot Style Sheets
+# RSS Tutorial — Robot Style Sheets
 
 RSS ("Robot Style Sheets") is a small, CSS-flavored language for describing
 robots — geometry, limbs, sensors, appearance — that compiles down to a real
 `stacc` `Robot` object and from there to standard robotics formats (URDF,
 SDF, MJCF, STL, a bill of materials, a ROS 2 package). This guide walks
-through everything it currently does, from your first one-block robot to
-real MuJoCo simulation and physical deployment.
+through the current RSS 1.0 subset, from your first one-block robot to
+available exports. RSS is not yet complete as a robot-modeling language.
+The target is for RSS itself to express and validate any robot design before
+work on compatibility with individual backends. A model that is valid in RSS
+will not automatically be runnable by every simulator or controller.
 
 > Looking for the terse language reference instead of a tutorial? See
 > [`rss.md`](./rss.md) in this same folder. This document teaches; that one
@@ -45,6 +48,8 @@ Robot ──────────────┬─────────�
 Create `my_robot.rss`:
 
 ```
+rss_version: "1.0";
+
 robot my_robot {
     chassis {
         shape: differential-drive;
@@ -76,15 +81,21 @@ Every RSS workflow goes through `stacc rss <subcommand>`:
 
 | Command | What it does |
 |---|---|
-| `stacc rss check <file>` | Parse + compile, report only. Fastest way to validate a file. |
+| `stacc rss model-check <file>` | Validate model-level references and structure without requiring a backend. |
+| `stacc rss check <file>` | Compile the supported subset into STACC's runtime Robot and report only. |
 | `stacc rss build <file>` | Compile to URDF/SDF/MJCF/STL/BOM/ROS 2 — see §6. |
 | `stacc rss run <file>` | Compile and simulate (headless by default). |
 | `stacc rss deploy <file> <ip>` | Compile, package, and SSH it to real hardware. |
 
-All four accept `--robot <name>` (when a file defines more than one `robot`)
+These commands accept `--robot <name>` (when a file defines more than one `robot`)
 and `--rss-path <dir>` (repeatable — extra directories to search for
 cross-file `use "lib.rss:name";` references; the file's own directory is
 always searched).
+
+The RSS model checker accepts some designs that the current runtime
+projection cannot compile, such as a closed kinematic loop. Use
+`model-check` to validate the RSS design, then use `check` or `build` to see
+whether the current STACC runtime can consume that model.
 
 ---
 
@@ -93,7 +104,8 @@ always searched).
 ### 4.1 The shape of a document
 
 ```
-document      := statement*
+document      := [version_decl] statement*
+version_decl  := 'rss_version' ':' STRING ';'
 statement     := component_def | robot_def
 component_def := 'component' name '{' block_body '}'
 robot_def     := 'robot' name '{' block_body '}'
@@ -103,6 +115,14 @@ name          := STRING | IDENT
 A file can contain multiple `robot { }` blocks and/or reusable
 `component { }` blocks. If a file defines more than one robot, `--robot
 <name>` picks which one to compile.
+
+New files targeting the existing runtime should declare `rss_version:
+"1.0";` first. Use `rss_version: "2.0";` to validate a backend-independent
+robot model with strict units on the fields RSS currently types; the runtime
+compiler rejects 2.0 until later adapter phases. A file without a header is
+read as legacy RSS during migration. Versioning controls language semantics;
+it does not imply that every robot family or simulator backend is implemented.
+See the RSS spec for the current capability matrix.
 
 ### 4.2 Comments, strings, numbers, arrays
 
@@ -121,14 +141,19 @@ robot demo {
 ```
 
 - **Idents** (`box`, `differential-drive`, `matte`) may contain letters,
-  digits, `_`, and `-`.
+  digits, `_`, and `-`; qualified extension blocks use `vendor::kind`.
 - **Numbers** take an optional unit suffix with *no space*: `650mm`, `12m`,
-  `360deg`, `1.5m/s`, `400hz`, or a bare number (`6`, `10`).
-  - **Length** (`mm`, `cm`, `m`), **mass** (`g`, `kg`), and **angle** (`deg`,
-    `rad`) units are normalized to SI (meters / kg / radians) at compile
-    time.
-  - `m/s`, `deg/s`, `rad/s`, `hz`, `khz` pass through unchanged — they're
-    kept as metadata (see §4.7), not consumed structurally yet.
+  `360deg`, `1.5m/s`, `400hz`, `24V`, `2mm/s^2`, or a bare number (`6`,
+  `10`). The shared RSS unit registry tracks dimensions and converts
+  recognized units to SI. It covers geometry, time, angles, motion, force,
+  torque, inertia, electrical quantities, pressure and temperature. RSS 1.0
+  accepts bare values for legacy fields; RSS 2.0 requires explicit units for
+  the fields that are currently typed, with wider schema coverage still open.
+- **Expressions** use `calc(...)`: `calc(var(--reach) / 3)` or
+  `calc(100mm + 50mm)`. Addition and subtraction check dimensions; products
+  and quotients combine dimensions. Scalar math includes `sin`, `cos`, `tan`,
+  inverse trigonometric functions, `sqrt`, `abs`, `min` and `max`, for example
+  `calc(sin(30deg) * 200mm)`.
 - **Strings** support `\"`, `\\`, `\n`, `\t`.
 - A block can carry an **optional label** to disambiguate multiple
   instances of the same block type: `arm left { ... }`, `lidar front
@@ -444,6 +469,38 @@ robot "FactoryBot" {
 prepends its child blocks. This is applied recursively at every nesting
 depth, with cycle detection, so components can build on other components
 safely.
+
+Custom properties let one component generate different sized parts at each
+use site:
+
+```rss
+component segment_visual {
+    --segment-length: 100mm;
+    visual {
+        shape: cylinder;
+        radius: 5mm;
+        length: var(--segment-length);
+    }
+}
+
+robot arm {
+    link upper {
+        mass: 1kg;
+        --segment-length: 300mm;
+        use segment_visual;
+    }
+    link forearm {
+        mass: 0.8kg;
+        --segment-length: 180mm;
+        use segment_visual;
+    }
+    // Add explicit joints to connect the links in a complete design.
+}
+```
+
+Each link resolves the parameter in its own scope. RSS's semantic model keeps
+the normalized dimensions. The runtime projection supports this example as
+part of its existing rigid-link subset.
 
 ### 5.2 Cross-file components — a real shared stylesheet
 

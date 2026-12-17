@@ -104,6 +104,14 @@ def write_ros2_package(robot: Robot, urdf_xml: str, out_dir: Path) -> Path:
 
     Returns the package directory path.
     """
+    from stacc.converters.legacy_diagnostics import LegacyConversionWarning
+    import warnings
+    warnings.warn(
+        "Legacy ROS 2 controller configuration is a placeholder. Hardware interfaces "
+        "and controller execution are unverified. Use rss_compat.ros2_description "
+        "for checked RSS 2.0 description exchange.",
+        LegacyConversionWarning, stacklevel=2,
+    )
     pkg_dir = out_dir / f"{robot.name}_description"
     (pkg_dir / "urdf").mkdir(parents=True, exist_ok=True)
     (pkg_dir / "launch").mkdir(parents=True, exist_ok=True)

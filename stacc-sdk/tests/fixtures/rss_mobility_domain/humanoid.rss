@@ -1,0 +1,24 @@
+rss_version: "2.0";
+robot biped {
+    link pelvis { mass: 8kg; }
+    link thigh_l { mass: 2kg; } link foot_l { mass: 800g; }
+    link thigh_r { mass: 2kg; } link foot_r { mass: 800g; }
+    joint hip_l { parent: pelvis; child: thigh_l; type: revolute; }
+    joint knee_l { parent: thigh_l; child: foot_l; type: revolute; limits: [0deg, 120deg]; }
+    joint hip_r { parent: pelvis; child: thigh_r; type: revolute; }
+    joint knee_r { parent: thigh_r; child: foot_r; type: revolute; limits: [0deg, 120deg]; }
+    frame sole_l { parent: foot_l; origin: [0mm, 0mm, -40mm, 0deg, 0deg, 0deg]; }
+    frame sole_r { parent: foot_r; origin: [0mm, 0mm, -40mm, 0deg, 0deg, 0deg]; }
+    legged_drive walking {
+        base_frame: pelvis; locomotion_type: biped;
+        leg_joints: [hip_l, knee_l, hip_r, knee_r];
+        max_step_height: 200mm; max_step_length: 400mm; nominal_stance_width: 180mm;
+        leg left { joints: [hip_l, knee_l]; hip_frame: pelvis; foot_frame: sole_l; contact: contact_l; }
+        leg right { joints: [hip_r, knee_r]; hip_frame: pelvis; foot_frame: sole_r; contact: contact_r; }
+        ground_contact contact_l {
+            frame: sole_l; friction: 0.8; normal: [0, 0, 1]; footprint: [250mm, 100mm];
+            max_normal_force: 600N; normal_stiffness: 20000N/m; normal_damping: 50Ns/m;
+        }
+        ground_contact contact_r { frame: sole_r; friction: 0.8; normal: [0, 0, 1]; }
+    }
+}

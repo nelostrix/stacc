@@ -1,0 +1,73 @@
+rss_version: "2.0";
+robot test_platform {
+    link chassis { mass: 10kg; }
+    link wheel { mass: 1kg; }
+    link wheel_r { mass: 1kg; }
+    link belt { mass: 1kg; }
+    link belt_r { mass: 1kg; }
+    link upper { mass: 1kg; }
+    link foot { mass: 1kg; }
+    link upper_r { mass: 1kg; }
+    link foot_r { mass: 1kg; }
+    joint wheel_joint { parent: chassis; child: wheel; type: continuous; origin: [0m, 200mm, 0m, 0deg, 0deg, 0deg]; }
+    joint wheel_joint_r { parent: chassis; child: wheel_r; type: continuous; origin: [0m, -200mm, 0m, 0deg, 0deg, 0deg]; }
+    joint belt_joint { parent: chassis; child: belt; type: continuous; }
+    joint belt_joint_r { parent: chassis; child: belt_r; type: continuous; origin: [0m, -200mm, 0m, 0deg, 0deg, 0deg]; }
+    joint hip { parent: chassis; child: upper; type: revolute; limits: [-90deg, 90deg]; }
+    joint knee { parent: upper; child: foot; type: revolute; limits: [0deg, 120deg]; }
+    joint hip_r { parent: chassis; child: upper_r; type: revolute; origin: [0m, -100mm, 0m, 0deg, 0deg, 0deg]; }
+    joint knee_r { parent: upper_r; child: foot_r; type: revolute; limits: [0deg, 120deg]; }
+    differential_drive wheels {
+        base_frame: chassis; track_width: 400mm; wheel_radius: 100mm; wheel_joints: [wheel_joint, wheel_joint_r];
+        wheel tire { joint: wheel_joint; radius: 100mm; width: 30mm; longitudinal_slip_stiffness: 500N; }
+        wheel tire_r { joint: wheel_joint_r; radius: 100mm; width: 30mm; longitudinal_slip_stiffness: 500N; }
+    }
+    tracked_drive tracks {
+        base_frame: chassis; track_joints: [belt_joint, belt_joint_r];
+        track belt_geometry { joint: belt_joint; sprocket_radius: 80mm; width: 50mm; contact_length: 300mm;
+            shoe_pitch: 25mm; shoe_count: 40; belt_speed_limit: 2m/s; shear_stiffness: 1000N/m; }
+        track right_belt { joint: belt_joint_r; sprocket_radius: 80mm; width: 50mm; contact_length: 300mm; }
+    }
+    legged_drive legs {
+        base_frame: chassis; locomotion_type: biped; leg_joints: [hip, knee, hip_r, knee_r];
+        leg leg_a { joints: [hip, knee]; hip_frame: chassis; foot_frame: foot; contact: sole; }
+        leg leg_b { joints: [hip_r, knee_r]; hip_frame: chassis; foot_frame: foot_r; contact: sole_r; }
+        ground_contact sole { frame: foot; friction: 0.5; normal: [0, 0, 1]; max_normal_force: 100N;
+            load_position: [1m, 0m, 0m]; load_normal: [0, 0, 1]; load_force: [10N, 0N, 50N]; }
+        ground_contact sole_r { frame: foot_r; friction: 0.5; normal: [0, 0, 1];
+            load_position: [-1m, 0m, 0m]; load_normal: [0, 0, 1]; load_force: [0N, 0N, 50N]; }
+    }
+    aerial_propulsion air {
+        base_frame: chassis; medium: air;
+        propulsor rotor_a { kind: rotor; frame: chassis; direction: [0, 0, 1]; diameter: 200mm;
+            max_thrust: 40N; max_power: 100W; max_torque: 2Nm; max_angular_speed: 100rad/s;
+            thrust_sample idle { angular_speed: 0rad/s; thrust: 0N; }
+            thrust_sample full { angular_speed: 100rad/s; thrust: 40N; } }
+    }
+    marine_propulsion water {
+        base_frame: chassis; medium: underwater; fluid_density: 1000kg/m3;
+        displaced_volume: 0.01m3; center_of_buoyancy: [0m, 0m, 20mm];
+        propulsor jet { kind: thruster; frame: chassis; direction: [1, 0, 0]; max_thrust: 20N; }
+    }
+    material rubber { law: neo_hookean; density: 1000kg/m3; shear_modulus: 100kPa; bulk_modulus: 1MPa; }
+    deformable_body sheet {
+        topology: membrane; frame: chassis; material: rubber;
+        deformable_node a { position: [0m, 0m, 0m]; }
+        deformable_node b { position: [1m, 0m, 0m]; }
+        deformable_node c { position: [0m, 1m, 0m]; }
+        deformable_element face { nodes: [a, b, c]; thickness: 1mm; }
+        deformable_attachment clamp { node: a; frame: chassis; position: [0m, 0m, 0m]; }
+    }
+    reduced_deformable modes {
+        body: sheet;
+        deformation_mode bend { mass: 2kg; stiffness: 8N/m; damping: 2Ns/m;
+            mode_shape sa { node: a; displacement: [0, 0, 0]; }
+            mode_shape sb { node: b; displacement: [0, 0, 1]; }
+            mode_shape sc { node: c; displacement: [0, 0, 1]; } }
+    }
+    tendon_route cable {
+        body: sheet; rest_length: 1m; stiffness: 100N/m; damping: 2Ns/m; max_tension: 50N;
+        tendon_node_anchor start { node: a; }
+        tendon_node_anchor end { node: b; }
+    }
+}

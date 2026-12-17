@@ -1,0 +1,43 @@
+rss_version: "2.0";
+robot powered_drive {
+    link base { mass: 5kg; }
+    link left_wheel { mass: 0.5kg; }
+    link right_wheel { mass: 0.5kg; }
+    link rotor { mass: 0.2kg; }
+    joint left_spin { parent: base; child: left_wheel; type: continuous; }
+    joint right_spin { parent: base; child: right_wheel; type: continuous; }
+    joint rotor_spin { parent: base; child: rotor; type: continuous; }
+    differential_drive wheels {
+        base_frame: base; wheel_radius: 80mm; track_width: 350mm; wheel_joints: [left_spin, right_spin];
+        wheel left { joint: left_spin; radius: 80mm; width: 30mm; }
+        wheel right { joint: right_spin; radius: 80mm; width: 30mm; }
+    }
+    mobility_physics ground {
+        drive: wheels;
+        rolling_contact left_patch {
+            element: left; position: [0mm, 175mm, 0mm]; direction: [1, 0, 0];
+            friction: 0.5; normal_load: 100N; slip_fraction: 0;
+            tangential_force: [30N, 40N];
+        }
+        rolling_contact right_patch {
+            element: right; position: [0mm, -175mm, 0mm]; direction: [1, 0, 0];
+            friction: 0.6; normal_load: 100N; slip_fraction: 0;
+        }
+    }
+    aerial_propulsion lift {
+        base_frame: base; medium: air; rotor_joints: [rotor_spin];
+        propulsor rotor_unit {
+            kind: rotor; frame: rotor; joint: rotor_spin; direction: [0, 0, 1];
+            diameter: 100mm; max_thrust: 20N; max_power: 120W;
+        }
+    }
+    sensor camera { frame: base; power_source: supply; required_power: 10W; }
+    actuator motor { joint: left_spin; power_source: supply; required_power: 100W; }
+    power supply { voltage: 24V; current_limit: 10A; power: 250W; }
+    power_budget combined {
+        source: supply; reserve: 15W;
+        power_load camera_draw { sensor: camera; fraction: 1; }
+        power_load motor_draw { actuator: motor; fraction: 1; }
+        power_load rotor_draw { drive: lift; propulsor: rotor_unit; power: 150W; fraction: 0.5; }
+    }
+}

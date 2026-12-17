@@ -1,0 +1,26 @@
+rss_version: "2.0";
+// A viscoelastic membrane on a rigid mount, pulled by a tendon.
+robot membrane_pad {
+    link carrier { mass: 0.3kg; }
+    frame mount { parent: carrier; }
+    material film {
+        law: linear_viscoelastic;
+        density: 1050kg/m3;
+        young_modulus: 200kPa;
+        poisson_ratio: 0.25;
+        relaxation_term shear { time: 500ms; shear_fraction: 0.4; bulk_fraction: 0; }
+    }
+    deformable_body sheet {
+        topology: membrane; frame: mount; material: film;
+        deformable_node a { position: [0mm, 0mm, 0mm]; }
+        deformable_node b { position: [10mm, 0mm, 0mm]; }
+        deformable_node c { position: [0mm, 10mm, 0mm]; }
+        deformable_element face { nodes: [a, b, c]; thickness: 0.5mm; }
+        deformable_attachment clamp { node: a; frame: mount; position: [0mm, 0mm, 0mm]; }
+    }
+    tendon_route cable {
+        body: sheet; rest_length: 10mm; stiffness: 100N/m; damping: 1Ns/m; max_tension: 10N;
+        tendon_node_anchor start { node: a; }
+        tendon_node_anchor end { node: b; }
+    }
+}

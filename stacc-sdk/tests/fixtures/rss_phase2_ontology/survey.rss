@@ -1,0 +1,76 @@
+rss_version: "2.0";
+robot survey {
+    coordinate_system: right_handed_z_up; gravity: [0m/s^2, 0m/s^2, -9.81m/s^2];
+    assets {
+        asset manifest { path: "panel.txt"; }
+        mesh_asset cover { path: "panel.obj"; }
+        collision_asset guard { path: "guard.obj"; }
+        texture paint { path: "paint.ppm"; }
+    }
+    materials {
+        material coated { texture: paint; color: [0.5, 0.5, 0.2, 1]; metallic: 0.3; roughness: 0.4; }
+        physics_material rubber { law: linear_elastic; density: 1100kg/m3; young_modulus: 2MPa; poisson_ratio: 0.45; }
+    }
+    link base {
+        mass: 4kg; center_of_mass: [2mm, 0mm, 1mm];
+        inertia { ixx: 0.1kgm2; iyy: 0.12kgm2; izz: 0.15kgm2; ixy: -0.01kgm2; ixz: 0.002kgm2; iyz: 0.003kgm2; }
+        visual_geometry { shape: mesh; asset: cover; material: coated; mesh_scale: [1, 1, 1]; }
+        collision_geometry { shape: convex_mesh; asset: guard; collision_group: 2; collision_mask: 3; }
+    }
+    link carrier {
+        mass: 1kg;
+        visual { geometry { shape: box; dimensions: [50mm, 50mm, 30mm]; } }
+        collision { shape: sphere; radius: 40mm; }
+    }
+    joint pivot { parent: base; child: carrier; type: revolute; axis: [0, 1, 0]; limits: [-1rad, 1rad]; }
+    joint brace { parent: base; child: carrier; type: revolute; axis: [0, 1, 0]; limits: [-1rad, 1rad]; }
+    constraints {
+        contact_constraint pad { links: [base, carrier]; normal: [0, 0, 1]; friction: 0.4; stiffness: 40N/m; damping: 3Ns/m; }
+        parallel_constraint stage { joints: [pivot, brace]; }
+        rigid_loop closure { links: [base, carrier]; }
+    }
+    assemblies {
+        assembly module {
+            root: rack;
+            assembly_member rack { frame: base; }
+            assembly_member instrument { frame: carrier; }
+            assembly_mount plate { parent: rack; child: instrument; origin: [0m, 0m, 0m, 0deg, 0deg, 0deg]; }
+        }
+    }
+    continuum_body neck { frame: carrier; material: rubber; soft_segment tip { length: 15mm; radius: 3mm; } }
+    flexible_body seal { frame: base; material: rubber; soft_segment edge { length: 12mm; radius: 2mm; } }
+    mobility { drive stage_drive { joints: [pivot, brace]; base_frame: base; } }
+    power_source supply { voltage: 5V; power: 8W; }
+    interfaces {
+        communication local { protocol: "serial"; }
+        network telemetry { protocol: "DDS"; }
+        interface motion { joint: pivot; unit: rad; }
+        hardware_interface sensor_bus { protocol: "SPI"; }
+    }
+    sensors {
+        depth_camera depth { frame: carrier; fov_h: 65deg; sample_rate: 30Hz; latency: 25ms; }
+        stereo_camera stereo { frame: carrier; resolution: [640, 480]; sample_rate: 20Hz; }
+        encoder angle_pickup { frame: pivot; hardware: sensor_bus; sample_rate: 1kHz;
+            calibration { scale: 1; offset: 0.01rad; }
+            noise { distribution: gaussian; unit: rad; stddev: 0.001rad; }
+        }
+        thermal_camera infrared { frame: carrier; sample_rate: 10Hz; power_source: supply; required_power: 2W; }
+        event_camera events { frame: carrier; latency: 1ms; }
+        microphone mic { frame: base; sample_rate: 48kHz; }
+        odometry odom { frame: base; sample_rate: 10Hz; }
+        proximity_sensor near { frame: base; range: 10cm; }
+        gps fix { frame: base; update_rate: 5Hz; }
+    }
+    appearance { link { color: "olive"; } }
+    style { frame { color: "white"; } }
+    environment workspace_a {
+        frame: base;
+        workspace { minimum: [-1m, -1m, -1m]; maximum: [1m, 1m, 1m]; }
+        obstacle wall { shape: box; dimensions: [10mm, 500mm, 200mm]; origin: [900mm, 0m, 0m, 0deg, 0deg, 0deg]; }
+    }
+    task survey_arc {
+        environment: workspace_a; timeout: 5s;
+        initial_joint_state zero { joint: pivot; position: 0rad; }
+        frame_goal point { frame: carrier; origin: [0m, 0m, 0m, 0rad, 0.5rad, 0rad]; position_tolerance: 1mm; angle_tolerance: 1deg; }
+    }
+}

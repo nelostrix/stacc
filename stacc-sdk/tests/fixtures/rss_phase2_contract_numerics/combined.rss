@@ -1,0 +1,86 @@
+rss_version: "2.0";
+robot combined {
+    link base { mass: 10kg; }
+    link wheel_link { mass: 1kg; }
+    joint wheel_spin { parent: base; child: wheel_link; type: continuous; }
+    link wheel_right_link { mass: 1kg; }
+    joint wheel_right_spin { parent: base; child: wheel_right_link; type: continuous; }
+    link belt_link { mass: 1kg; }
+    joint belt_spin { parent: base; child: belt_link; type: continuous; }
+    link belt_right_link { mass: 1kg; }
+    joint belt_right_spin { parent: base; child: belt_right_link; type: continuous; }
+    link thigh_left { mass: 1kg; }
+    joint hip_left { parent: base; child: thigh_left; type: revolute; }
+    link thigh_right { mass: 1kg; }
+    joint hip_right { parent: base; child: thigh_right; type: revolute; }
+    link foot_right { mass: 1kg; }
+    joint leg_right_joint { parent: thigh_right; child: foot_right; type: revolute; }
+    link foot { mass: 1kg; }
+    joint leg_joint { parent: thigh_left; child: foot; type: revolute; }
+    differential_drive wheels {
+        base_frame: base; wheel_radius: 80mm; track_width: 350mm; wheel_joints: [wheel_spin, wheel_right_spin];
+        wheel wheel_a { joint: wheel_spin; radius: 80mm; width: 30mm; }
+        wheel wheel_b { joint: wheel_right_spin; radius: 80mm; width: 30mm; }
+    }
+    tracked_drive belts {
+        base_frame: base; track_joints: [belt_spin, belt_right_spin];
+        track belt { joint: belt_spin; sprocket_radius: 100mm; width: 60mm;
+            contact_length: 300mm; belt_speed_limit: 2m/s; }
+        track belt_right { joint: belt_right_spin; sprocket_radius: 100mm; width: 60mm; contact_length: 300mm; }
+    }
+    legged_drive legs {
+        base_frame: base; leg_joints: [hip_left, leg_joint, hip_right, leg_right_joint];
+        leg right { joints: [hip_right, leg_right_joint]; foot_frame: foot_right; contact: right_contact; }
+        leg left { joints: [hip_left, leg_joint]; foot_frame: foot; contact: left_contact; }
+        ground_contact left_contact { frame: foot; friction: 0.5; normal: [0, 0, 1]; max_normal_force: 100N; }
+        ground_contact right_contact { frame: foot_right; friction: 0.8; normal: [0, 0, 1]; }
+    }
+    aerial_propulsion lift {
+        base_frame: base; medium: air;
+        propulsor rotor { kind: rotor; frame: base; direction: [0, 0, 1]; diameter: 200mm;
+            max_thrust: 20N; max_torque: 2Nm;
+            thrust_sample idle { angular_speed: 0rad/s; thrust: 0N; }
+            thrust_sample full { angular_speed: 100rad/s; thrust: 20N; }
+        }
+    }
+    marine_propulsion swim {
+        base_frame: base; medium: underwater; fluid_density: 1025kg/m3;
+        displaced_volume: 0.01m3; center_of_buoyancy: [0m, 0m, 0.1m];
+        propulsor screw { kind: propeller; frame: base; direction: [1, 0, 0];
+            diameter: 100mm; max_thrust: 30N; max_reverse_thrust: 10N; }
+    }
+    material rubber { law: neo_hookean; density: 1100kg/m3; shear_modulus: 100kPa; bulk_modulus: 2MPa; }
+    deformable_body pad {
+        topology: tetrahedral; frame: base; material: rubber;
+        deformable_node a { position: [0m, 0m, 0m]; }
+        deformable_node b { position: [1m, 0m, 0m]; }
+        deformable_node c { position: [0m, 1m, 0m]; }
+        deformable_node d { position: [0m, 0m, 1m]; }
+        deformable_element cell { nodes: [a, b, c, d]; }
+        deformable_attachment clamp { node: a; frame: base; position: [0m, 0m, 0m]; }
+    }
+    reduced_order_model pad_modes {
+        body: pad;
+        reduced_mode stretch {
+            mode_displacement a { node: a; vector: [0, 0, 0]; }
+            mode_displacement b { node: b; vector: [1, 0, 0]; }
+            mode_displacement c { node: c; vector: [0, 0, 0]; }
+            mode_displacement d { node: d; vector: [0, 0, 0]; }
+        }
+    }
+    reduced_deformable linear_pad {
+        body: pad;
+        deformation_mode axial {
+            mass: 2kg; stiffness: 100N/m; damping: 3Ns/m;
+            mode_shape a { node: a; displacement: [0, 0, 0]; }
+            mode_shape b { node: b; displacement: [1, 0, 0]; }
+            mode_shape c { node: c; displacement: [0, 0, 0]; }
+            mode_shape d { node: d; displacement: [0, 0, 0]; }
+        }
+    }
+    tendon_route cable {
+        body: pad; rest_length: 0.9m; stiffness: 10N/m; damping: 2Ns/m; max_tension: 10N;
+        tendon_node_anchor start { node: a; }
+        tendon_node_anchor end { node: d; }
+    }
+}

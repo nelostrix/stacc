@@ -84,6 +84,34 @@ def test_round_trip_preserves_mass_and_inertia():
     assert torso.inertia.ixx > 0
 
 
+def test_fixed_frames_round_trip_and_validation():
+    robot = _build_branching_arm()
+    robot.frames = [
+        {"name": "sensor_mount", "parent": "torso", "origin": [0, 0, 0.2, 0, 0, 0]},
+        {"name": "camera_optical", "parent": "sensor_mount", "origin": [0, 0, 0.01, 0, 0, 0]},
+    ]
+    encoded = robot_to_rir(robot)
+    restored = rir_from_dict(encoded)
+    assert restored.frames == robot.frames
+    assert robot_to_rir(restored)["frames"] == robot.frames
+
+    invalid_graphs = [
+        [{"name": "unknown_parent", "parent": "missing", "origin": [0] * 6}],
+        [
+            {"name": "a", "parent": "b", "origin": [0] * 6},
+            {"name": "b", "parent": "a", "origin": [0] * 6},
+        ],
+        [{"name": "bad_pose", "parent": "torso", "origin": [0, 0, float("nan"), 0, 0, 0]}],
+    ]
+    for frames in invalid_graphs:
+        encoded["frames"] = frames
+        try:
+            rir_from_dict(encoded)
+            raise AssertionError("invalid frame graph should not load")
+        except ValueError:
+            pass
+
+
 def test_actuators_round_trip():
     robot = _build_branching_arm()
     actuators = [
@@ -96,6 +124,10 @@ def test_actuators_round_trip():
     assert len(rebuilt.actuators) == 2
     assert {a.joint_name for a in rebuilt.actuators} == {"l_shoulder", "r_shoulder"}
     assert all(a.interface == "can" for a in rebuilt.actuators)
+    assert robot_to_rir(rebuilt)["actuators"] == data["actuators"]
+    assert robot_to_rir(rebuilt, actuators=[])["actuators"] == []
+    data["sensors"] = [{"name": "imu", "rate": 60}]
+    assert robot_to_rir(rir_from_dict(data))["sensors"] == data["sensors"]
 
 
 def test_rir_is_json_serializable():

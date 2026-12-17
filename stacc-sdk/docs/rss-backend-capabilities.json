@@ -1,0 +1,916 @@
+{
+  "acceptance_targets": [
+    {
+      "adapter": "ros2-interfaces",
+      "adapter_version": "1.1.0",
+      "hardware_acceptance": "unverified",
+      "scope": "offline-exchange",
+      "target": "ros2-interfaces-offline",
+      "target_version": "1.1.0",
+      "verification": "requires_evidence"
+    },
+    {
+      "adapter": "ros2",
+      "adapter_version": "1.1.0",
+      "hardware_acceptance": "unverified",
+      "scope": "offline-exchange",
+      "target": "ros2-description-offline",
+      "target_version": "1.1.0",
+      "verification": "requires_evidence"
+    },
+    {
+      "adapter": "urdf",
+      "adapter_version": "1.1.0",
+      "hardware_acceptance": "unverified",
+      "scope": "offline-exchange",
+      "target": "urdf-exchange-offline",
+      "target_version": "1.1.0",
+      "verification": "requires_evidence"
+    },
+    {
+      "adapter": "sdf",
+      "adapter_version": "1.1.0",
+      "hardware_acceptance": "unverified",
+      "scope": "offline-exchange",
+      "target": "sdf-exchange-offline",
+      "target_version": "1.1.0",
+      "verification": "requires_evidence"
+    },
+    {
+      "adapter": "mjcf",
+      "adapter_version": "1.1.0",
+      "hardware_acceptance": "unverified",
+      "scope": "offline-exchange",
+      "target": "mjcf-fixed-tree-offline",
+      "target_version": "1.1.0",
+      "verification": "requires_evidence"
+    },
+    {
+      "adapter": "usd",
+      "adapter_version": "1.1.0",
+      "hardware_acceptance": "unverified",
+      "scope": "offline-exchange",
+      "target": "usd-scene-offline",
+      "target_version": "1.1.0",
+      "verification": "requires_evidence"
+    },
+    {
+      "adapter": "mjcf",
+      "adapter_version": "1.1.0",
+      "hardware_acceptance": "unverified",
+      "scope": "pinned-model-load",
+      "target": "mujoco-model-load-offline",
+      "target_version": "4.1.0",
+      "verification": "requires_evidence"
+    },
+    {
+      "adapter": "ros2-interfaces",
+      "adapter_version": "1.1.0",
+      "hardware_acceptance": "unverified",
+      "scope": "offline-cmake-stub",
+      "target": "ros2-interfaces-cmake-offline",
+      "target_version": "1.0.0",
+      "verification": "requires_evidence"
+    },
+    {
+      "adapter": "ros2",
+      "adapter_version": "1.1.0",
+      "hardware_acceptance": "unverified",
+      "scope": "offline-cmake-stub",
+      "target": "ros2-description-cmake-offline",
+      "target_version": "1.0.0",
+      "verification": "requires_evidence"
+    },
+    {
+      "adapter": "ros2",
+      "adapter_version": "1.1.0",
+      "hardware_acceptance": "unverified",
+      "reason": "ROS 2 Humble runtime acceptance has not been run",
+      "scope": "runtime",
+      "target": "ros2-humble-runtime",
+      "target_version": "humble",
+      "verification": "unverified"
+    },
+    {
+      "adapter": "ros2",
+      "adapter_version": "1.1.0",
+      "hardware_acceptance": "unverified",
+      "reason": "No hardware plugin or device acceptance is provided",
+      "scope": "hardware",
+      "target": "ros2-control-hardware",
+      "target_version": "unspecified",
+      "verification": "unsupported"
+    }
+  ],
+  "adapters": [
+    {
+      "adapter_version": "1.1.0",
+      "availability": "conditional",
+      "constraints": [
+        "Strict portable import/export profile; unsupported fields produce errors",
+        "Mesh URIs and scales are exchanged without fetching assets",
+        "Format exchange does not establish simulator or hardware support"
+      ],
+      "features": {
+        "assemblies": "unsupported",
+        "constraints": "unsupported",
+        "effort_limits": "supported",
+        "effort_motor": "conditional",
+        "extensions": "unsupported",
+        "fixed_tree": "conditional",
+        "frames": "conditional",
+        "hardware": "unverified",
+        "joint_dynamics": "supported",
+        "joint_limits": "supported",
+        "mass_inertia": "supported",
+        "mesh_geometry": "conditional",
+        "mobility": "unsupported",
+        "primitive_geometry": "supported",
+        "scalar_joints": "conditional",
+        "sensors": "unsupported",
+        "separate_geometry": "supported",
+        "soft_bodies": "unsupported",
+        "velocity_limits": "supported",
+        "visual_color": "supported"
+      },
+      "field_contracts": {
+        "actuator": {
+          "export": "Unit effort SimpleTransmission",
+          "import": "Unit effort SimpleTransmission",
+          "status": "conditional"
+        },
+        "base": {
+          "export": "Fixed world anchor or unanchored free root",
+          "import": "Fixed world anchor or unanchored free root",
+          "status": "conditional"
+        },
+        "camera.clip": {
+          "export": "No portable sensor mapping",
+          "import": "No portable sensor mapping",
+          "status": "unsupported"
+        },
+        "camera.fov_h": {
+          "export": "No portable sensor mapping",
+          "import": "No portable sensor mapping",
+          "status": "unsupported"
+        },
+        "camera.resolution": {
+          "export": "No portable sensor mapping",
+          "import": "No portable sensor mapping",
+          "status": "unsupported"
+        },
+        "collision": {
+          "export": "At most one collision per link",
+          "import": "At most one collision per link",
+          "status": "conditional"
+        },
+        "constraints": {
+          "export": "General constraints have no mapping",
+          "import": "General constraints have no mapping",
+          "status": "unsupported"
+        },
+        "extensions": {
+          "export": "Namespaced schemas have no mapping",
+          "import": "Namespaced schemas have no mapping",
+          "status": "unsupported"
+        },
+        "frame": {
+          "export": "Fixed link/frame pose; URDF uses reserved empty-link markers",
+          "import": "Fixed link/frame pose; URDF uses reserved empty-link markers",
+          "status": "conditional"
+        },
+        "geometry.mesh": {
+          "export": "Inline URI and positive XYZ scale; assets are not fetched",
+          "import": "Inline URI and positive XYZ scale; assets are not fetched",
+          "status": "conditional"
+        },
+        "geometry.origin": {
+          "export": "Pose relative to link",
+          "import": "Pose relative to link",
+          "status": "supported"
+        },
+        "geometry.shape": {
+          "export": "Box, sphere, cylinder or mesh",
+          "import": "Box, sphere, cylinder or mesh",
+          "status": "conditional"
+        },
+        "joint.axis": {
+          "export": "Explicit unit vector in joint frame",
+          "import": "Explicit unit vector in joint frame",
+          "status": "conditional"
+        },
+        "joint.damping": {
+          "export": "Nonnegative scalar",
+          "import": "Nonnegative scalar",
+          "status": "supported"
+        },
+        "joint.friction": {
+          "export": "Nonnegative scalar",
+          "import": "Nonnegative scalar",
+          "status": "supported"
+        },
+        "joint.limits.effort": {
+          "export": "Explicit positive effort",
+          "import": "Explicit positive effort",
+          "status": "conditional"
+        },
+        "joint.limits.position": {
+          "export": "Explicit bounds for revolute and prismatic joints",
+          "import": "Explicit bounds for revolute and prismatic joints",
+          "status": "conditional"
+        },
+        "joint.limits.velocity": {
+          "export": "Explicit positive velocity",
+          "import": "Explicit positive velocity",
+          "status": "conditional"
+        },
+        "joint.origin": {
+          "export": "Child zero pose relative to parent; SDF joint pose must coincide with child",
+          "import": "Child zero pose relative to parent; SDF joint pose must coincide with child",
+          "status": "conditional"
+        },
+        "joint.type": {
+          "export": "Fixed, revolute, prismatic, continuous",
+          "import": "Fixed, revolute, prismatic, continuous",
+          "status": "conditional"
+        },
+        "link.inertia": {
+          "export": "Full positive-definite symmetric tensor",
+          "import": "Full positive-definite symmetric tensor",
+          "status": "supported"
+        },
+        "link.mass": {
+          "export": "Explicit positive mass",
+          "import": "Explicit positive mass",
+          "status": "supported"
+        },
+        "link.origin": {
+          "export": "Inertial pose relative to link",
+          "import": "Inertial pose relative to link",
+          "status": "supported"
+        },
+        "mobility": {
+          "export": "Mechanical free-root wheel/joint tree only; drive contracts unsupported",
+          "import": "Mechanical free-root wheel/joint tree only; drive contracts unsupported",
+          "status": "conditional"
+        },
+        "sensor": {
+          "export": "URDF has no portable native sensor representation",
+          "import": "URDF has no portable native sensor representation",
+          "status": "unsupported"
+        },
+        "sensor.pose": {
+          "export": "No portable sensor mapping",
+          "import": "No portable sensor mapping",
+          "status": "unsupported"
+        },
+        "sensor.sample_rate": {
+          "export": "No portable sensor mapping",
+          "import": "No portable sensor mapping",
+          "status": "unsupported"
+        },
+        "soft_body": {
+          "export": "Deformable bodies have no mapping",
+          "import": "Deformable bodies have no mapping",
+          "status": "unsupported"
+        },
+        "visual": {
+          "export": "At most one visual per link",
+          "import": "At most one visual per link",
+          "status": "conditional"
+        },
+        "visual.color": {
+          "export": "Inline RGBA; URDF material name must match the adapter convention",
+          "import": "Inline RGBA; URDF material name must match the adapter convention",
+          "status": "conditional"
+        }
+      },
+      "hardware_acceptance": "unverified",
+      "rss_versions": [
+        "2.0"
+      ],
+      "schema": "rss-backend-capabilities/2.0",
+      "scope": "portable-description-exchange",
+      "target": "urdf",
+      "verification": "requires_target_evidence"
+    },
+    {
+      "adapter_version": "1.1.0",
+      "availability": "conditional",
+      "constraints": [
+        "Strict portable import/export profile; unsupported fields produce errors",
+        "Mesh URIs and scales are exchanged without fetching assets",
+        "Format exchange does not establish simulator or hardware support"
+      ],
+      "features": {
+        "assemblies": "unsupported",
+        "constraints": "unsupported",
+        "effort_limits": "supported",
+        "effort_motor": "unsupported",
+        "extensions": "unsupported",
+        "fixed_tree": "conditional",
+        "frames": "conditional",
+        "hardware": "unverified",
+        "joint_dynamics": "supported",
+        "joint_limits": "supported",
+        "mass_inertia": "supported",
+        "mesh_geometry": "conditional",
+        "mobility": "unsupported",
+        "primitive_geometry": "supported",
+        "scalar_joints": "conditional",
+        "sensors": "conditional",
+        "separate_geometry": "supported",
+        "soft_bodies": "unsupported",
+        "velocity_limits": "supported",
+        "visual_color": "supported"
+      },
+      "field_contracts": {
+        "actuator": {
+          "export": "No portable native effort transmission",
+          "import": "No portable native effort transmission",
+          "status": "unsupported"
+        },
+        "base": {
+          "export": "Fixed world anchor or unanchored free root",
+          "import": "Fixed world anchor or unanchored free root",
+          "status": "conditional"
+        },
+        "camera.clip": {
+          "export": "Explicit min_range and max_range",
+          "import": "Explicit min_range and max_range",
+          "status": "conditional"
+        },
+        "camera.fov_h": {
+          "export": "Explicit horizontal FOV",
+          "import": "Explicit horizontal FOV",
+          "status": "conditional"
+        },
+        "camera.resolution": {
+          "export": "Positive integer width and height, RGB",
+          "import": "Positive integer width and height, RGB",
+          "status": "conditional"
+        },
+        "collision": {
+          "export": "At most one collision per link",
+          "import": "At most one collision per link",
+          "status": "conditional"
+        },
+        "constraints": {
+          "export": "General constraints have no mapping",
+          "import": "General constraints have no mapping",
+          "status": "unsupported"
+        },
+        "extensions": {
+          "export": "Namespaced schemas have no mapping",
+          "import": "Namespaced schemas have no mapping",
+          "status": "unsupported"
+        },
+        "frame": {
+          "export": "Fixed link/frame pose; URDF uses reserved empty-link markers",
+          "import": "Fixed link/frame pose; URDF uses reserved empty-link markers",
+          "status": "conditional"
+        },
+        "geometry.mesh": {
+          "export": "Inline URI and positive XYZ scale; assets are not fetched",
+          "import": "Inline URI and positive XYZ scale; assets are not fetched",
+          "status": "conditional"
+        },
+        "geometry.origin": {
+          "export": "Pose relative to link",
+          "import": "Pose relative to link",
+          "status": "supported"
+        },
+        "geometry.shape": {
+          "export": "Box, sphere, cylinder or mesh",
+          "import": "Box, sphere, cylinder or mesh",
+          "status": "conditional"
+        },
+        "joint.axis": {
+          "export": "Explicit unit vector in joint frame",
+          "import": "Explicit unit vector in joint frame",
+          "status": "conditional"
+        },
+        "joint.damping": {
+          "export": "Nonnegative scalar",
+          "import": "Nonnegative scalar",
+          "status": "supported"
+        },
+        "joint.friction": {
+          "export": "Nonnegative scalar",
+          "import": "Nonnegative scalar",
+          "status": "supported"
+        },
+        "joint.limits.effort": {
+          "export": "Explicit positive effort",
+          "import": "Explicit positive effort",
+          "status": "conditional"
+        },
+        "joint.limits.position": {
+          "export": "Explicit bounds for revolute and prismatic joints",
+          "import": "Explicit bounds for revolute and prismatic joints",
+          "status": "conditional"
+        },
+        "joint.limits.velocity": {
+          "export": "Explicit positive velocity",
+          "import": "Explicit positive velocity",
+          "status": "conditional"
+        },
+        "joint.origin": {
+          "export": "Child zero pose relative to parent; SDF joint pose must coincide with child",
+          "import": "Child zero pose relative to parent; SDF joint pose must coincide with child",
+          "status": "conditional"
+        },
+        "joint.type": {
+          "export": "Fixed, revolute, prismatic",
+          "import": "Fixed, revolute, prismatic",
+          "status": "conditional"
+        },
+        "link.inertia": {
+          "export": "Full positive-definite symmetric tensor",
+          "import": "Full positive-definite symmetric tensor",
+          "status": "supported"
+        },
+        "link.mass": {
+          "export": "Explicit positive mass",
+          "import": "Explicit positive mass",
+          "status": "supported"
+        },
+        "link.origin": {
+          "export": "Inertial pose relative to link",
+          "import": "Inertial pose relative to link",
+          "status": "supported"
+        },
+        "mobility": {
+          "export": "Mechanical free-root wheel/joint tree only; drive contracts unsupported",
+          "import": "Mechanical free-root wheel/joint tree only; drive contracts unsupported",
+          "status": "conditional"
+        },
+        "sensor": {
+          "export": "Camera and IMU on a link or its fixed frame",
+          "import": "Camera and IMU on a link or its fixed frame",
+          "status": "conditional"
+        },
+        "sensor.pose": {
+          "export": "Local pose relative to mounted link or fixed frame",
+          "import": "Local pose relative to mounted link or fixed frame",
+          "status": "supported"
+        },
+        "sensor.sample_rate": {
+          "export": "Optional SDF update_rate",
+          "import": "Optional SDF update_rate",
+          "status": "conditional"
+        },
+        "soft_body": {
+          "export": "Deformable bodies have no mapping",
+          "import": "Deformable bodies have no mapping",
+          "status": "unsupported"
+        },
+        "visual": {
+          "export": "At most one visual per link",
+          "import": "At most one visual per link",
+          "status": "conditional"
+        },
+        "visual.color": {
+          "export": "Inline RGBA; URDF material name must match the adapter convention",
+          "import": "Inline RGBA; URDF material name must match the adapter convention",
+          "status": "conditional"
+        }
+      },
+      "hardware_acceptance": "unverified",
+      "rss_versions": [
+        "2.0"
+      ],
+      "schema": "rss-backend-capabilities/2.0",
+      "scope": "portable-description-exchange",
+      "target": "sdf",
+      "verification": "requires_target_evidence"
+    },
+    {
+      "adapter_version": "1.1.0",
+      "availability": "conditional",
+      "constraints": [
+        "RSS 2.0 rooted rigid tree with explicit physical fields required by the profile",
+        "Only declared profile fields are mapped; assess each model before export",
+        "Asset-backed geometry requires a verified workspace where supported",
+        "Format exchange does not establish simulator or hardware support"
+      ],
+      "features": {
+        "assemblies": "unsupported",
+        "constraints": "unsupported",
+        "effort_limits": "conditional",
+        "effort_motor": "supported",
+        "extensions": "unsupported",
+        "fixed_tree": "conditional",
+        "frames": "conditional",
+        "hardware": "unverified",
+        "joint_dynamics": "supported",
+        "joint_limits": "conditional",
+        "mass_inertia": "conditional",
+        "mesh_geometry": "conditional",
+        "mobility": "unsupported",
+        "named_materials": "conditional",
+        "primitive_geometry": "supported",
+        "scalar_joints": "conditional",
+        "sensors": "unsupported",
+        "separate_geometry": "supported",
+        "soft_bodies": "unsupported",
+        "velocity_limits": "metadata_only",
+        "visual_color": "supported"
+      },
+      "field_contracts": {
+        "actuator": {
+          "export": "Unit-ratio effort motor",
+          "import": "No general native importer",
+          "status": "conditional"
+        },
+        "base": {
+          "export": "Single fixed rooted tree",
+          "import": "No general native importer",
+          "status": "conditional"
+        },
+        "frame": {
+          "export": "Fixed frames relative to world, links, joints or frames",
+          "import": "No general native importer",
+          "status": "conditional"
+        },
+        "geometry.collision": {
+          "export": "Mesh collision uses a convex hull",
+          "import": "No general native importer",
+          "status": "conditional"
+        },
+        "geometry.material": {
+          "export": "Named RGBA, metallic and roughness",
+          "import": "No general native importer",
+          "status": "conditional"
+        },
+        "geometry.shape": {
+          "export": "Box, sphere, cylinder or workspace-verified OBJ",
+          "import": "No general native importer",
+          "status": "conditional"
+        },
+        "joint.axis": {
+          "export": "Explicit unit axis in joint frame",
+          "import": "No general native importer",
+          "status": "conditional"
+        },
+        "joint.dynamics": {
+          "export": "Damping and friction loss",
+          "import": "No general native importer",
+          "status": "supported"
+        },
+        "joint.limits.effort": {
+          "export": "Native force limits",
+          "import": "No general native importer",
+          "status": "supported"
+        },
+        "joint.limits.velocity": {
+          "export": "Metadata only; not enforced",
+          "import": "No general native importer",
+          "status": "metadata_only"
+        },
+        "joint.origin": {
+          "export": "Child zero pose relative to parent",
+          "import": "No general native importer",
+          "status": "supported"
+        },
+        "joint.type": {
+          "export": "Fixed, revolute, continuous and prismatic",
+          "import": "No general native importer",
+          "status": "conditional"
+        },
+        "link.inertia": {
+          "export": "Explicit positive-definite tensor and inertial pose",
+          "import": "No general native importer",
+          "status": "supported"
+        }
+      },
+      "hardware_acceptance": "unverified",
+      "rss_versions": [
+        "2.0"
+      ],
+      "schema": "rss-backend-capabilities/2.0",
+      "scope": "rigid-tree-description-exchange",
+      "target": "mjcf",
+      "verification": "requires_target_evidence"
+    },
+    {
+      "adapter_version": "1.1.0",
+      "availability": "conditional",
+      "constraints": [
+        "RSS 2.0 rooted rigid tree with explicit physical fields required by the profile",
+        "Only declared profile fields are mapped; assess each model before export",
+        "Asset-backed geometry requires a verified workspace where supported",
+        "Format exchange does not establish simulator or hardware support",
+        "OpenUSD Python bindings are required for scene exchange"
+      ],
+      "features": {
+        "assemblies": "unsupported",
+        "constraints": "unsupported",
+        "effort_limits": "metadata_only",
+        "effort_motor": "metadata_only",
+        "extensions": "unsupported",
+        "fixed_tree": "conditional",
+        "frames": "conditional",
+        "hardware": "unverified",
+        "joint_dynamics": "conditional",
+        "joint_limits": "supported",
+        "mass_inertia": "supported",
+        "mesh_geometry": "conditional",
+        "mobility": "unsupported",
+        "named_materials": "conditional",
+        "primitive_geometry": "supported",
+        "scalar_joints": "conditional",
+        "sensors": "unsupported",
+        "separate_geometry": "supported",
+        "soft_bodies": "unsupported",
+        "velocity_limits": "metadata_only",
+        "visual_color": "supported"
+      },
+      "field_contracts": {
+        "actuator": {
+          "export": "Effort motor metadata only",
+          "import": "No general native importer",
+          "status": "metadata_only"
+        },
+        "base": {
+          "export": "Single fixed rooted tree",
+          "import": "No general native importer",
+          "status": "conditional"
+        },
+        "frame": {
+          "export": "Fixed frames relative to world, links, joints or frames",
+          "import": "No general native importer",
+          "status": "conditional"
+        },
+        "geometry.material": {
+          "export": "Named RGBA, metallic and roughness",
+          "import": "No general native importer",
+          "status": "conditional"
+        },
+        "geometry.shape": {
+          "export": "Box, sphere, cylinder or workspace-verified OBJ",
+          "import": "No general native importer",
+          "status": "conditional"
+        },
+        "joint.axis": {
+          "export": "Explicit unit axis in joint frame",
+          "import": "No general native importer",
+          "status": "conditional"
+        },
+        "joint.dynamics": {
+          "export": "Drive damping; friction metadata only",
+          "import": "No general native importer",
+          "status": "conditional"
+        },
+        "joint.limits.effort": {
+          "export": "Metadata only; not enforced",
+          "import": "No general native importer",
+          "status": "metadata_only"
+        },
+        "joint.limits.velocity": {
+          "export": "Metadata only; not enforced",
+          "import": "No general native importer",
+          "status": "metadata_only"
+        },
+        "joint.origin": {
+          "export": "Child zero pose relative to parent",
+          "import": "No general native importer",
+          "status": "supported"
+        },
+        "joint.type": {
+          "export": "Fixed, revolute, continuous and prismatic",
+          "import": "No general native importer",
+          "status": "conditional"
+        },
+        "link.inertia": {
+          "export": "Explicit positive-definite tensor and inertial pose",
+          "import": "No general native importer",
+          "status": "supported"
+        }
+      },
+      "hardware_acceptance": "unverified",
+      "rss_versions": [
+        "2.0"
+      ],
+      "schema": "rss-backend-capabilities/2.0",
+      "scope": "rigid-tree-description-exchange",
+      "target": "usd",
+      "verification": "requires_target_evidence"
+    },
+    {
+      "adapter_version": "1.1.0",
+      "availability": "conditional",
+      "constraints": [
+        "RSS 2.0 rooted rigid tree with explicit physical fields required by the profile",
+        "Only declared profile fields are mapped; assess each model before export",
+        "Asset-backed geometry requires a verified workspace where supported",
+        "Format exchange does not establish simulator or hardware support"
+      ],
+      "features": {
+        "assemblies": "unsupported",
+        "constraints": "unsupported",
+        "effort_limits": "supported",
+        "effort_motor": "metadata_only",
+        "extensions": "unsupported",
+        "fixed_tree": "conditional",
+        "frames": "unsupported",
+        "hardware": "unverified",
+        "joint_dynamics": "supported",
+        "joint_limits": "supported",
+        "mass_inertia": "supported",
+        "mesh_geometry": "conditional",
+        "mobility": "unsupported",
+        "primitive_geometry": "supported",
+        "scalar_joints": "conditional",
+        "sensors": "unsupported",
+        "separate_geometry": "supported",
+        "soft_bodies": "unsupported",
+        "velocity_limits": "supported",
+        "visual_color": "supported"
+      },
+      "field_contracts": {
+        "actuator": {
+          "export": "Transmission metadata; no controller or hardware",
+          "import": "No general native importer",
+          "status": "metadata_only"
+        },
+        "base": {
+          "export": "Fixed rooted tree",
+          "import": "No general native importer",
+          "status": "conditional"
+        },
+        "joint.type": {
+          "export": "Fixed, revolute, continuous and prismatic",
+          "import": "No general native importer",
+          "status": "conditional"
+        },
+        "launch": {
+          "export": "Starts robot_state_publisher only",
+          "import": "No general native importer",
+          "status": "supported"
+        },
+        "sensor": {
+          "export": "Use ros2-interfaces for separate message schemas",
+          "import": "No general native importer",
+          "status": "unsupported"
+        }
+      },
+      "hardware_acceptance": "unverified",
+      "rss_versions": [
+        "2.0"
+      ],
+      "schema": "rss-backend-capabilities/2.0",
+      "scope": "rigid-tree-description-exchange",
+      "target": "ros2",
+      "verification": "requires_target_evidence"
+    },
+    {
+      "adapter_version": "1.1.0",
+      "availability": "conditional",
+      "constraints": [
+        "Only explicit joint command/state interfaces are mapped",
+        "Scalar revolute, continuous and prismatic joints only",
+        "Known sensor kinds map to ROS message types; no driver is generated",
+        "Geometry and physical model data remain in RSS"
+      ],
+      "features": {
+        "assemblies": "out_of_scope",
+        "constraints": "out_of_scope",
+        "custom_message_package": "supported",
+        "dynamics": "out_of_scope",
+        "geometry": "out_of_scope",
+        "hardware": "unsupported",
+        "joint_command_interfaces": "conditional",
+        "joint_state_interfaces": "conditional",
+        "mobility": "out_of_scope",
+        "runtime_publishers": "unsupported",
+        "sensor_interfaces": "conditional",
+        "soft_bodies": "out_of_scope"
+      },
+      "field_contracts": {
+        "command_interface": {
+          "export": "Scalar joint position, velocity or effort in SI",
+          "import": "No general native importer",
+          "status": "conditional"
+        },
+        "hardware": {
+          "export": "No hardware plugin or device bindings",
+          "import": "No general native importer",
+          "status": "unsupported"
+        },
+        "interface.bounds": {
+          "export": "Bounds recorded without runtime enforcement",
+          "import": "No general native importer",
+          "status": "metadata_only"
+        },
+        "sensor": {
+          "export": "Known sensor kinds map to native ROS message fields",
+          "import": "No general native importer",
+          "status": "conditional"
+        },
+        "sensor.calibration": {
+          "export": "Calibration and timing remain external",
+          "import": "No general native importer",
+          "status": "metadata_only"
+        },
+        "state_interface": {
+          "export": "Scalar joint position, velocity or effort in SI",
+          "import": "No general native importer",
+          "status": "conditional"
+        }
+      },
+      "hardware_acceptance": "unverified",
+      "rss_versions": [
+        "2.0"
+      ],
+      "schema": "rss-backend-capabilities/2.0",
+      "scope": "interface-schema-only",
+      "target": "ros2-interfaces",
+      "verification": "requires_target_evidence"
+    }
+  ],
+  "offline_targets": [
+    {
+      "adapter": "ros2-interfaces",
+      "adapter_version": "1.1.0",
+      "hardware_acceptance": "unverified",
+      "scope": "offline-exchange",
+      "target": "ros2-interfaces-offline",
+      "target_version": "1.1.0",
+      "verification": "requires_evidence"
+    },
+    {
+      "adapter": "ros2",
+      "adapter_version": "1.1.0",
+      "hardware_acceptance": "unverified",
+      "scope": "offline-exchange",
+      "target": "ros2-description-offline",
+      "target_version": "1.1.0",
+      "verification": "requires_evidence"
+    },
+    {
+      "adapter": "urdf",
+      "adapter_version": "1.1.0",
+      "hardware_acceptance": "unverified",
+      "scope": "offline-exchange",
+      "target": "urdf-exchange-offline",
+      "target_version": "1.1.0",
+      "verification": "requires_evidence"
+    },
+    {
+      "adapter": "sdf",
+      "adapter_version": "1.1.0",
+      "hardware_acceptance": "unverified",
+      "scope": "offline-exchange",
+      "target": "sdf-exchange-offline",
+      "target_version": "1.1.0",
+      "verification": "requires_evidence"
+    },
+    {
+      "adapter": "mjcf",
+      "adapter_version": "1.1.0",
+      "hardware_acceptance": "unverified",
+      "scope": "offline-exchange",
+      "target": "mjcf-fixed-tree-offline",
+      "target_version": "1.1.0",
+      "verification": "requires_evidence"
+    },
+    {
+      "adapter": "usd",
+      "adapter_version": "1.1.0",
+      "hardware_acceptance": "unverified",
+      "scope": "offline-exchange",
+      "target": "usd-scene-offline",
+      "target_version": "1.1.0",
+      "verification": "requires_evidence"
+    },
+    {
+      "adapter": "mjcf",
+      "adapter_version": "1.1.0",
+      "hardware_acceptance": "unverified",
+      "scope": "pinned-model-load",
+      "target": "mujoco-model-load-offline",
+      "target_version": "4.1.0",
+      "verification": "requires_evidence"
+    },
+    {
+      "adapter": "ros2-interfaces",
+      "adapter_version": "1.1.0",
+      "hardware_acceptance": "unverified",
+      "scope": "offline-cmake-stub",
+      "target": "ros2-interfaces-cmake-offline",
+      "target_version": "1.0.0",
+      "verification": "requires_evidence"
+    },
+    {
+      "adapter": "ros2",
+      "adapter_version": "1.1.0",
+      "hardware_acceptance": "unverified",
+      "scope": "offline-cmake-stub",
+      "target": "ros2-description-cmake-offline",
+      "target_version": "1.0.0",
+      "verification": "requires_evidence"
+    }
+  ],
+  "schema": "rss-backend-registry/2.0"
+}

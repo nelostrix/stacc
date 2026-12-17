@@ -1,0 +1,15 @@
+rss_version: "2.0";
+// Torso with two hip joints and a torso-mounted inertial sensor.
+robot humanoid {
+    link torso { mass: 1kg; visual { shape: box; dimensions: [200mm, 120mm, 40mm]; } collision { shape: box; dimensions: [200mm, 120mm, 40mm]; } }
+    link left_leg { mass: 1kg; visual { shape: sphere; radius: 10mm; } collision { shape: sphere; radius: 10mm; } }
+    link right_leg { mass: 1kg; visual { shape: sphere; radius: 10mm; } collision { shape: sphere; radius: 10mm; } }
+    joint joint_1 { parent: torso; child: left_leg; type: revolute; axis: [0, 1, 0]; origin: [0mm, -60mm, -20mm, 0deg, 0deg, 0deg];  limits: [-90deg, 90deg]; }
+    joint joint_2 { parent: torso; child: right_leg; type: revolute; axis: [0, 1, 0]; origin: [0mm, 60mm, -20mm, 0deg, 0deg, 0deg];  limits: [-90deg, 90deg]; }
+    frame locomotion_mount { parent: torso; }
+    legged_drive gait { leg_joints: [joint_1, joint_2];
+        base_frame: locomotion_mount;
+        ground_contact left { frame: left_leg; friction: 0.7; normal: [0, 0, 1]; }
+    }
+    sensors { imu torso_imu { frame: torso; } }
+}

@@ -1,0 +1,35 @@
+rss_version: "2.0";
+robot arm {
+  id: "urn:test:arm"; version: "1.2.3"; license: "Apache-2.0";
+  link base {}
+  link tip_link {}
+  joint slide { parent: base; child: tip_link; type: prismatic; axis: x;
+    origin: [0m, 0m, 0m, 0deg, 0deg, 0deg]; limits: [0m, 1m]; }
+  frame tip { parent: tip_link; origin: [0m, 0m, 0.2m, 0deg, 0deg, 0deg]; }
+  environment lab { frame: world; workspace { minimum: [-5m, -5m, -5m]; maximum: [5m, 5m, 5m]; } }
+  task inspect { environment: lab;
+    initial_joint_state start { joint: slide; position: 0.5m; }
+    frame_goal goal { frame: tip; origin: [1m, 0m, 0m, 0deg, 0deg, 0deg];
+      position_tolerance: 1mm; angle_tolerance: 1deg; }
+  }
+}
+robot cell {
+  project_assembly station {
+    robot_instance first { robot: arm; }
+    robot_instance second { robot: arm; }
+    shared_frame table { parent: world; origin: [1m, 0m, 0m, 0deg, 0deg, 90deg]; }
+    attachment_point first_base { instance: first; frame: base; }
+    attachment_point first_tip { instance: first; frame: tip; }
+    attachment_point second_base { instance: second; frame: base; }
+    assembly_connection mount_first { parent: table; child: first_base; origin: [0m, 0m, 0m, 0deg, 0deg, 0deg]; }
+    assembly_connection mount_second { parent: first_tip; child: second_base; origin: [0m, 0m, 0.1m, 0deg, 0deg, 0deg]; }
+    communication_link forward { source: first; target: second; latency: 20ms; reliability: 0.99; }
+    communication_link reverse { source: second; target: first; latency: 30ms; reliability: 0.98; }
+    coordination_group leader { mode: leader_follower; members: [first, second]; links: [forward]; leader: first; }
+    coordination_group peers { mode: consensus; members: [first, second]; links: [forward, reverse]; }
+    coordination_phase approach { group: leader; initial: true; }
+    coordination_phase inspect { group: peers; initial: false; }
+    coordination_transition start { source: approach; target: inspect; event: ready; min_dwell: 100ms; }
+    coordination_transition reset { source: inspect; target: approach; event: reset; min_dwell: 1s; }
+  }
+}

@@ -1,0 +1,7 @@
+rss_version: "2.0";
+// Single swarm node with local sensing and a peer marker frame.
+robot swarm {
+    link base { mass: 2kg; visual { shape: box; dimensions: [200mm, 120mm, 40mm]; } collision { shape: box; dimensions: [200mm, 120mm, 40mm]; } }
+    sensors { camera local_camera { frame: base; } }
+    frame peer_marker { parent: base; }
+}

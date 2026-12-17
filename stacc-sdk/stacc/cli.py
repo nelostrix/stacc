@@ -1178,13 +1178,14 @@ def _rss_load_document(file_path):
     if not path.exists():
         log_error(f"RSS file not found: {file_path}")
         sys.exit(1)
+    resolved_path = path.resolve()
     text = path.read_text()
     try:
         if path.suffix != ".rss" and has_embedded_rss(text):
-            return parse_embedded(text, str(path))[0]
-        return parse(text)
+            return parse_embedded(text, str(resolved_path))[0]
+        return parse(text, source_name=str(resolved_path))
     except RSSSyntaxError as e:
-        log_error(f"RSS syntax error in {path}")
+        log_error("RSS syntax error" if e.source_name else f"RSS syntax error in {path}")
         print(f"  {Color.DIM}{e}{Color.RESET}")
         sys.exit(1)
     except RSSCompileError as e:
@@ -1228,6 +1229,64 @@ def cmd_rss_check(args):
     for w in getattr(robot, "rss_warnings", []):
         log_warn(w)
     print()
+
+
+def cmd_rss_model_check(args):
+    """Validate the RSS design model without choosing an execution backend."""
+    from stacc.rss.errors import RSSError
+    from stacc.rss.validation import validate_source
+
+    try:
+        from stacc.rss.schema_config import load_configured_schemas
+        extension_schemas = load_configured_schemas(getattr(args, "schema", None) or ())
+        path = Path(args.file).resolve()
+        package_roots = {}
+        for declaration in getattr(args, "package_root", None) or []:
+            package, separator, root_path = declaration.partition("=")
+            if not separator or not package.strip() or not root_path.strip() or package in package_roots:
+                raise ValueError("--package-root requires a unique NAME=PATH")
+            package_roots[package] = root_path
+        if getattr(args, "lock", None) or getattr(args, "write_lock", None):
+            import json
+            from stacc.rss.extension_packages import read_strict_json
+            from stacc.rss.workspace import load_locked_workspace_model, load_workspace_model, workspace_lock
+            if getattr(args, "lock", None) and getattr(args, "write_lock", None):
+                raise ValueError("--lock and --write-lock cannot be combined")
+            if getattr(args, "rss_path", None):
+                raise ValueError("locked validation uses workspace-relative imports; omit --rss-path")
+            workspace = Path(args.workspace).resolve() if args.workspace else path.parent
+            if args.lock:
+                lock = read_strict_json(Path(args.lock).read_bytes())
+                snapshot = load_locked_workspace_model(path, workspace, lock, robot_name=args.robot,
+                    extension_schemas=extension_schemas, package_roots=package_roots)
+            else:
+                snapshot = load_workspace_model(path, workspace, robot_name=args.robot,
+                    extension_schemas=extension_schemas, package_roots=package_roots)
+                with Path(args.write_lock).open("x", encoding="utf-8") as output:
+                    json.dump(workspace_lock(snapshot, path, workspace), output, indent=2, sort_keys=True, allow_nan=False)
+                    output.write("\n")
+            model = snapshot.model
+        else:
+            model = validate_source(path.read_text(encoding="utf-8"), file=str(path), robot_name=args.robot,
+                                    search_paths=_rss_search_paths(args), extension_schemas=extension_schemas)
+        verified_assets = None
+        if getattr(args, "verify_assets", False):
+            from stacc.rss import resolve_model_assets
+            asset_workspace = Path(args.workspace).resolve() if getattr(args, "workspace", None) else path.parent
+            verified_assets = resolve_model_assets(model, asset_workspace, package_roots=package_roots)
+    except (RSSError, OSError, ValueError) as error:
+        log_error(f"RSS model validation failed: {error}")
+        sys.exit(1)
+
+    print(f"\n  {Color.ROBOT} {Color.BOLD}{model.name}{Color.RESET} — RSS {model.rss_version} model valid")
+    print(f"  {Color.DIM}Links: {len(model.links)}  Joints: {len(model.joints)}  "
+          f"Frames: {len(model.frames)}  Sensors: {len(model.sensors)}  "
+          f"Constraints: {len(model.constraints)}  Soft bodies: {len(model.soft_bodies)}  "
+          f"Mobility systems: {len(model.mobility_systems)}  Interfaces: {len(model.interfaces)}  "
+          f"Assemblies: {len(model.assemblies)}  Assets: {len(model.assets)}  "
+          f"Extensions: {len(model.extension_schemas)}{Color.RESET}\n")
+    if verified_assets is not None:
+        log_success(f"Verified {len(verified_assets)} local asset file(s) and integrity declarations")
 
 
 def cmd_rss_build(args):
@@ -1445,15 +1504,72 @@ def cmd_rss_deploy(args):
 
 
 def cmd_rss(args):
-    """Dispatch `stacc rss <check|build|run|deploy>`."""
+    """Dispatch the RSS language, tooling and projection commands."""
+    if args.rss_action == "schema":
+        import json
+        from stacc.rss import language_catalog
+        from stacc.rss.errors import RSSError
+        from stacc.rss.extension_schema_io import load_extension_schemas
+        from stacc.rss.validation import validation_diagnostic
+        try:
+            catalog = language_catalog(extension_schemas=load_extension_schemas(args.schema))
+        except (RSSError, OSError, ValueError) as exc:
+            print(json.dumps({"ok": False, "diagnostics": [validation_diagnostic(exc)]}))
+            sys.exit(1)
+        print(json.dumps(catalog, sort_keys=True, allow_nan=False))
+        return
+    if args.rss_action == "export":
+        import json
+        from stacc.rss import export_source
+        from stacc.rss.errors import RSSError
+        from stacc.rss.schema_config import load_configured_schemas
+        from stacc.rss.validation import validation_diagnostic
+        try:
+            source = Path(args.file).resolve()
+            result = export_source(source.read_text(encoding="utf-8"), args.format, file=str(source),
+                                   robot_name=args.robot, allow_lossy=args.allow_lossy,
+                                   extension_schemas=load_configured_schemas())
+            if result["ok"]:
+                with Path(args.out).open("xb") as output:
+                    output.write(result.pop("text").encode("utf-8"))
+                result["output"] = args.out
+        except (RSSError, OSError, ValueError) as exc:
+            result = {"ok": False, "execution": "not_evaluated", "diagnostics": [validation_diagnostic(exc)]}
+        print(json.dumps(result, sort_keys=True, allow_nan=False))
+        sys.exit(0 if result["ok"] else 1)
+    if args.rss_action == "project-check":
+        import json
+        from stacc.rss.errors import RSSError
+        from stacc.rss.extension_packages import read_strict_json
+        from stacc.rss.project_service import check_project_request
+        from stacc.rss.validation import validation_diagnostic
+        try:
+            source = Path(args.file).absolute()
+            request = {"workspace": str(Path(args.workspace).absolute() if args.workspace else source.parent),
+                       "path": str(source), "project": args.project}
+            if args.lock:
+                request["lock"] = read_strict_json(Path(args.lock).read_bytes())
+            result = check_project_request(request)
+            if result["ok"] and args.write_lock:
+                with Path(args.write_lock).open("x", encoding="utf-8") as output:
+                    json.dump(result["lock"], output, sort_keys=True, indent=2, allow_nan=False)
+                    output.write("\n")
+        except (RSSError, OSError, ValueError) as exc:
+            result = {"ok": False, "execution": "not_evaluated", "diagnostics": [validation_diagnostic(exc)]}
+        print(json.dumps(result, sort_keys=True, allow_nan=False))
+        sys.exit(0 if result["ok"] else 1)
+    if args.rss_action in {"validate", "format", "migrate", "compatibility"}:
+        from stacc.rss.tooling_cli import run_tooling
+        sys.exit(run_tooling(args))
     actions = {
         "check": cmd_rss_check,
+        "model-check": cmd_rss_model_check,
         "build": cmd_rss_build,
         "run": cmd_rss_run,
         "deploy": cmd_rss_deploy,
     }
     if args.rss_action not in actions:
-        log_error("Usage: stacc rss <check|build|run|deploy> <file.rss>")
+        log_error("Usage: stacc rss <model-check|check|build|run|deploy> <file.rss>")
         sys.exit(1)
     actions[args.rss_action](args)
 
@@ -1540,16 +1656,77 @@ Templates: blank, line_follower, arm_6dof, quadruped, rover, drone
     # rss
     p_rss = subparsers.add_parser("rss", help="Work with .rss declarative robot descriptions")
     p_rss_sub = p_rss.add_subparsers(dest="rss_action")
+    schema = p_rss_sub.add_parser("schema", help="Print the versioned RSS authoring catalog as JSON")
+    schema.add_argument("--schema", action="append", default=[], help="Include a local data-only extension declaration")
+    export = p_rss_sub.add_parser("export", help="Write a strict RSS 2.0 description to a new file")
+    export.add_argument("file")
+    export.add_argument("--format", required=True, choices=("urdf", "sdf", "mjcf", "usd"))
+    export.add_argument("--out", required=True)
+    export.add_argument("--robot")
+    export.add_argument("--allow-lossy", action="store_true", help="Approve listed projection warnings only")
+    project = p_rss_sub.add_parser("project-check", help="Validate a saved assembly and emit JSON without execution")
+    project.add_argument("file")
+    project.add_argument("--workspace")
+    project.add_argument("--project")
+    locks = project.add_mutually_exclusive_group()
+    locks.add_argument("--lock", help="Compare with a reviewed project lock")
+    locks.add_argument("--write-lock", help="Create a new project lock without replacing any file")
 
     rss_path_help = (
         "Extra directory to search for cross-file use \"lib.rss:name\"; refs "
         "(repeatable). The .rss file's own directory is always searched."
     )
 
-    p_rss_check = p_rss_sub.add_parser("check", help="Parse + compile an .rss file, report only")
+    p_rss_check = p_rss_sub.add_parser("check", help="Compile to STACC Robot and report adapter-ready summary")
     p_rss_check.add_argument("file", help="Path to an .rss file, or a .py/.cpp/.rs file with an <<<RSS>>> block")
     p_rss_check.add_argument("--robot", help="Robot name to compile (if the file defines several)")
     p_rss_check.add_argument("--rss-path", action="append", help=rss_path_help)
+
+    p_rss_model_check = p_rss_sub.add_parser(
+        "model-check", help="Validate robot-model semantics without requiring a backend"
+    )
+    p_rss_model_check.add_argument("file", help="Path to an .rss file, or a host file with an <<<RSS>>> block")
+    p_rss_model_check.add_argument("--robot", help="Robot name to validate (if the file defines several)")
+    p_rss_model_check.add_argument("--rss-path", action="append", help=rss_path_help)
+    p_rss_model_check.add_argument(
+        "--schema", action="append", help="JSON extension schema file (repeatable) for qualified blocks"
+    )
+    p_rss_model_check.add_argument(
+        "--verify-assets", action="store_true",
+        help="resolve local asset paths and verify declared SHA-256 and byte-size values",
+    )
+    p_rss_model_check.add_argument(
+        "--package-root", action="append", metavar="NAME=PATH",
+        help="directory for a package:// asset reference (repeatable)",
+    )
+    p_rss_model_check.add_argument("--workspace", help="root for locked sources and assets")
+    p_rss_model_check.add_argument("--lock", help="verify an existing workspace lock")
+    p_rss_model_check.add_argument("--write-lock", help="create a new workspace lock without overwriting")
+
+    p_rss_validate = p_rss_sub.add_parser("validate", help="Validate a language model with structured diagnostics")
+    p_rss_validate.add_argument("file")
+    p_rss_validate.add_argument("--robot")
+    p_rss_validate.add_argument("--rss-path", action="append")
+    p_rss_validate.add_argument("--schema", action="append", help="Trusted local extension schema JSON")
+    p_rss_validate.add_argument("--json", action="store_true")
+    p_rss_compat = p_rss_sub.add_parser("compatibility", help="Assess backend profiles without running a simulator")
+    p_rss_compat.add_argument("file")
+    p_rss_compat.add_argument("--robot")
+    p_rss_compat.add_argument("--rss-path", action="append")
+    p_rss_compat.add_argument("--schema", action="append", help="Trusted local extension schema JSON")
+    p_rss_compat.add_argument("--json", action="store_true")
+    p_rss_format = p_rss_sub.add_parser("format", help="Format standalone RSS indentation")
+    p_rss_format.add_argument("file")
+    format_mode = p_rss_format.add_mutually_exclusive_group()
+    format_mode.add_argument("--check", action="store_true")
+    format_mode.add_argument("--write", action="store_true", help="Write with an exclusive .bak backup")
+    p_rss_migrate = p_rss_sub.add_parser("migrate", help="Preview an RSS 1.0 to 2.0 source upgrade")
+    p_rss_migrate.add_argument("file")
+    p_rss_migrate.add_argument("--unit", action="append", help="Explicit bare numeric FIELD=UNIT mapping")
+    p_rss_migrate.add_argument("--rss-path", action="append", help=rss_path_help)
+    p_rss_migrate.add_argument("--schema", action="append", help="Trusted local extension schema JSON")
+    p_rss_migrate.add_argument("--json", action="store_true")
+    p_rss_migrate.add_argument("--apply", action="store_true", help="Apply a valid preview with an exclusive .bak backup")
 
     p_rss_build = p_rss_sub.add_parser("build", help="Compile an .rss file to URDF")
     p_rss_build.add_argument("file", help="Path to an .rss file, or a .py/.cpp/.rs file with an <<<RSS>>> block")

@@ -1,11 +1,24 @@
-# RSS — a declarative robot description language
+# RSS — a robot-modeling language
 
-RSS ("Robot Style Sheets") is a small, CSS-flavored language for describing
-robots — geometry, limbs, sensors, and appearance — that compiles down to
-real `stacc` robots and standard robotics formats (URDF, SDF, MJCF, a ROS 2
-package skeleton).
+RSS ("Robot Style Sheets") is a domain-specific language for describing
+robot designs. RSS 1.0 is a partial declarative format today. The target is
+to make the language itself able to express and validate any robot model,
+independently of which simulator, ROS stack, manufacturing tool, or hardware
+can consume it. RSS is about building robot models, not general-purpose
+application programming.
+
+Language completeness and backend compatibility are separate milestones.
+First RSS needs a backend-independent semantic model for robot structures,
+kinematics, mechanisms, geometry, dynamics, sensing, actuation, power,
+interfaces, assemblies, and reusable parameterized designs. Only after that
+model is complete should URDF/SDF/MJCF/USD, ROS, simulation, or hardware
+adapters be counted as compatibility work. A valid RSS model remains valid
+even when a particular adapter cannot execute it; adapters must report any
+unsupported or lost detail.
 
 ```
+rss_version: "1.0";
+
 robot warehouse_bot {
     chassis {
         shape: differential-drive;
@@ -25,6 +38,8 @@ robot warehouse_bot {
 ```
 
 ```bash
+stacc rss model-check my_robot.rss       # validate RSS structure/semantics without a backend
+stacc rss model-check my_robot.rss --verify-assets  # verify local asset paths, hashes, and sizes
 stacc rss check my_robot.rss              # parse + compile, report only
 stacc rss build my_robot.rss              # -> build/urdf, build/gazebo, build/ros2
 stacc rss build my_robot.rss --format sdf # a single format
@@ -34,44 +49,234 @@ stacc rss run my_robot.rss --duration 10  # compile + simulate (headless by defa
 stacc rss deploy my_robot.rss 192.168.1.50 --user pi  # package + real SSH deploy
 ```
 
-The implementation lives in `stacc/rss/`: `lexer.py` → `parser.py` →
-`compiler.py` produce a real `stacc.core.robot_base.Robot`, which existing
+The implementation lives in `stacc/rss/`: `lexer.py` → `parser.py` produce
+an AST; `model.py` builds an initial backend-independent `RobotModel`; and
+`compiler.py` can project the supported subset into a real
+`stacc.core.robot_base.Robot`, which existing
 stacc code (URDF/SDF exporters, the MuJoCo simulator, the real sensor
 drivers in `stacc.sensors`) then does the actual work with. RSS itself adds
 no physics or rendering of its own.
 
+RSS remains a partial language. `model-check` currently validates named
+links, joint references, frames, sensor mounts and reusable parameters while
+retaining other robot-domain blocks in the semantic tree. It permits general
+joint graphs that the current `Robot` projection cannot represent. This is
+an early foundation, not the complete typed ontology, constraints system, or
+all-family acceptance gate. `check`, `build`, `run` and `deploy` still use the
+narrower runtime projection. See `NELO-Studio/docs/RSS_LANGUAGE_SPEC.md` for
+the language-completion gate and the later adapter phase.
+
 ## Grammar
 
 ```
-document      := statement*
+document      := [version_decl] statement*
+version_decl  := 'rss_version' ':' STRING ';'
 statement     := component_def | robot_def
 component_def := 'component' name '{' block_body '}'
 robot_def     := 'robot' name '{' block_body '}'
 name          := STRING | IDENT
 
 block_body    := block_item*
-block_item    := use_directive | property | nested_block
+block_item    := use_directive | parameter | selector_rule | property | nested_block
 use_directive := 'use' name ';'
+parameter     := CUSTOM_PROP ':' value ';'
 property      := IDENT ':' value ';'
 nested_block  := IDENT [IDENT] '{' block_body '}'   # 2nd IDENT is an optional label
-value         := STRING | NUMBER | IDENT | array
+selector_rule := '#' IDENT '{' block_body '}' | '.' IDENT '{' block_body '}'
+               | IDENT '[' IDENT '=' STRING ']' '{' block_body '}'
+value         := STRING | NUMBER | IDENT | var_ref | calc_expr | array
+var_ref       := 'var' '(' CUSTOM_PROP ')'
+calc_expr     := 'calc' '(' expression ')'
+expression    := term (('+' | '-') term)*
+term          := unary (('*' | '/') unary)*
+unary         := ('+' | '-') unary | primary
+primary       := NUMBER | var_ref | function_call | '(' expression ')'
+function_call := FUNC '(' expression (',' expression)* ')'
+FUNC          := abs | sqrt | sin | cos | tan | asin | acos | atan | atan2 | min | max
 array         := '[' (value (',' value)*)? ']'
 ```
+
+New runtime-targeted files should begin with `rss_version: "1.0";`. The
+backend-independent model checker also accepts `rss_version: "2.0";` with
+strict units for its currently typed fields; `check`, `build`, `run` and
+`deploy` intentionally reject 2.0 until language completion and adapters are
+specified. Headerless files remain readable as legacy RSS during migration.
+External components used by a versioned RSS 2.0 document must also declare
+RSS 2.0. RSS 1.0 may import an unversioned legacy library. Nested imports
+resolve relative to the library that declares them before checking the root
+file's `--rss-path` directories.
+This format-version gate does not mean every robot feature or backend is
+supported yet; check the paired
+`NELO-Studio/docs/RSS_LANGUAGE_SPEC.md` for capability status before relying
+on a model feature.
 
 - `// comment` to end of line.
 - Strings: `"..."` (supports `\"`, `\\`, `\n`, `\t`).
 - Numbers: an optional unit suffix with no space — `650mm`, `12m`, `360deg`,
-  `1.5m/s`, `400hz`, or a bare number (`6`, `10`). Length (`mm`/`cm`/`m`),
-  mass (`g`/`kg`), and angle (`deg`/`rad`) units are normalized to SI
-  (meters/kg/radians) at compile time; `m/s`, `deg/s`, `rad/s`, `hz`, `khz`
-  pass through unchanged.
+  `1.5m/s`, `400hz`, `24V`, `2mm/s^2`, or a bare number (`6`, `10`). The
+  shared RSS unit registry tracks dimensions and converts recognized units to
+  SI. It covers lengths/areas/volumes, mass, time, angles and angular rates,
+  linear speed/acceleration, force/torque/inertia, frequency, pressure,
+  current/voltage/power/energy/charge, fluid viscosity, thermal transfer,
+  electromagnetic quantities, jerk, and temperature. RSS 1.0 still accepts
+  bare values in legacy fields. RSS 2.0 `model-check` requires explicit units
+  for the physical fields currently covered by the semantic checker.
 - Idents (bare words like `humanoid`, `matte`, `differential-drive`) may
-  contain letters, digits, `_` and `-`.
+  contain letters, digits, `_` and `-`. Namespaced extension block names use
+  `vendor::kind` syntax.
 - Arrays: `[600mm, 450mm, 250mm]`.
 - A block can carry an optional label — `arm left { ... }`, `lidar front
   { ... }` — used to disambiguate multiple instances of the same block type.
+- `component` blocks can declare reusable `--parameters`; each `use` site can
+  override them in its own scope. Parameter references are resolved before
+  the semantic model or supported runtime projection is built.
+- `calc(...)` supports `+`, `-`, `*`, `/` and parentheses. Addition and
+  subtraction require matching dimensions; multiplication and division
+  combine dimensions, and division by zero fails validation. Use units on
+  physical literals, for example `calc(2 * 150mm)` or
+  `calc(var(--reach) / 3)`.
+  The deterministic scalar functions `abs`, `sqrt`, `sin`, `cos`, `tan`,
+  `asin`, `acos`, `atan`, `atan2`, `min` and `max` are also supported with
+  dimension checks; for example `calc(sin(30deg) * 200mm)` is a length.
+  `Nm` and `J` have distinct RSS dimensions because the language tracks angle.
+
+## Language validation and backend projection
+
+`stacc rss model-check design.rss` validates RSS references, common physical
+field dimensions, and model structure without asking a simulator or file-format
+adapter to accept the design. The returned Python API is
+`stacc.rss.build_model(document)`; its
+`RobotModel` keeps source locations, symbol/string distinctions, dimensioned
+SI quantities and a recursive design tree. Its kinematic edges allow loops
+and multiple roots. The runtime compiler remains narrower and may reject an
+RSS-valid model when its current tree representation cannot lower it.
+`RobotModel.to_dict()` and `RobotModel.from_dict()` round-trip the design
+with schema version `rss-semantic-model/0.4`, including source file locations
+for imported and embedded blocks, and rerun reference checks on import.
+Versions 0.1, 0.2 and 0.3 still load.
+
+The initial domain checks validate mimic-joint cycles and coordinate types,
+gear/coupling/contact/tendon/loop references, and required reference counts
+for common mobile systems. They preserve the declared relation data in the
+semantic model; they do not solve a closed mechanism or run a mobility model.
+
+For example, a parallel mechanism can have several joints that close a loop.
+`model-check` can preserve and validate its declared graph; `stacc rss build`
+still reports that its current runtime projection requires a rooted tree.
+Neither result claims that a simulator can solve the constraint yet.
+
+### Typed extension blocks
+
+Robot builders can define reusable, versioned field schemas for new mechanism
+blocks. Extension schemas are data-only: they validate namespaced blocks and
+cannot execute code or make a backend claim. A model containing an extension
+must be checked with the same schema so the field meaning can be revalidated
+after serialization.
+
+```rss
+robot tendon_arm {
+    link base {}
+    link tool {}
+    org::tendon_path shoulder_route {
+        anchors: [base, tool];
+        stiffness: 200N/m;
+    }
+}
+```
+
+An example `tendon.schema.json` is:
+
+```json
+{
+  "schema_id": "org.example.robot-mechanisms",
+  "version": "1.0",
+  "block_kind": "org::tendon_path",
+  "fields": {
+    "anchors": {"kind": "array", "item_kind": "symbol", "reference_kind": "link", "required": true, "min_items": 2},
+    "stiffness": {"kind": "number", "dimension": [0, 1, -2, 0, 0, 0], "required": true, "minimum": 0}
+  }
+}
+```
+
+Then validate without selecting an adapter:
+
+```sh
+stacc rss model-check examples/extensions/tendon_mechanism.rss --schema examples/extensions/tendon.schema.json
+```
+
+The complete runnable example lives in `examples/extensions/tendon_mechanism.rss`
+with its field contract in `examples/extensions/tendon.schema.json`.
+
+Dimension vectors follow `[length, mass, time, current, temperature, angle]`;
+numeric bounds apply to normalized SI values. `build_model()` accepts the
+same `ExtensionSchema` definitions in Python, and `RobotModel.from_dict()`
+requires the same schemas for extension-bearing serialized models.
+`reference_kind` may name any RSS block kind, including a namespaced extension
+kind; standard `sensor` and `actuator` references also include their concrete
+subtypes.
+
+Named `asset` and `material` records are preserved in the canonical model.
+Mesh geometry can refer to an asset by name and geometry can refer to a
+material by name. Assets accept a URI/path plus an optional SHA-256 digest and
+byte size. `resolve_model_assets()` and `stacc rss model-check --verify-assets`
+resolve local files beside their declaring RSS file, constrain paths to the
+selected workspace, and verify declared digest/size values. `package://name/path`
+uses an explicit package root or a same-named workspace directory; network URI
+schemes are rejected so model checking never downloads content. Helical/screw
+joint pitch uses `m/rad` or `mm/rad`.
 
 ## Semantic mapping (RSS → `Robot`)
+
+### Explicit rigid links and joints
+
+For a family-independent robot model, RSS 1.0 can declare named rigid links
+and connect them with joints. This path compiles one rooted tree into STACC's
+Robot/RIR model; it does not yet provide general coordinate frames, closed
+loops, mimic joints or complete backend parity.
+
+```rss
+robot arm {
+    base: fixed;
+    link base_link {
+        mass: 2kg;
+        visual { shape: box; dimensions: [200mm, 200mm, 80mm]; }
+        collision { shape: box; dimensions: [200mm, 200mm, 80mm]; }
+    }
+    link upper_arm {
+        mass: 0.8kg;
+        visual { shape: cylinder; radius: 35mm; length: 300mm; }
+    }
+    joint shoulder {
+        parent: base_link;
+        child: upper_arm;
+        type: revolute;
+        axis: [0, 1, 0];
+        origin: [0, 0, 80mm, 0deg, 0deg, 0deg];
+        limits: [-90deg, 90deg];
+        max_velocity: 90deg/s;
+        max_effort: 18Nm;
+    }
+    actuator shoulder_drive { joint: shoulder; type: servo; interface: can; current_limit: 500mA; }
+    frame camera_mount { parent: upper_arm; origin: [0, 0, 100mm, 0deg, 0deg, 0deg]; }
+    sensors { camera wrist_camera { frame: camera_mount; } }
+}
+```
+
+Link masses and geometry dimensions must be finite and positive. A link needs
+an inertia block or visual geometry (which currently supplies an estimated
+solid-shape inertia). `joint.origin` places the child link relative to its
+parent; `link.origin` specifies the inertial/center-of-mass pose inside that
+link. Visual and collision geometry are represented separately in RSS, RIR
+and URDF. The current MuJoCo adapter fails closed for rotated inertial frames,
+off-diagonal inertia, or different visual and collision shapes. A joint's
+parent and child must name declared links; the graph must have exactly one
+root and no disconnected links. Actuators bind to declared joints. Sensor
+mounts must name declared links; a sensor without a registered runtime
+driver remains inert metadata. `mA` converts to amperes for current limits.
+Fixed frame blocks may parent a link, another frame, or `world`; the compiler
+checks the parent chain for missing references and cycles, then includes it in
+RIR. Current simulator/device drivers do not yet place sensors through these
+arbitrary frame chains.
 
 | RSS block | Becomes |
 |---|---|
@@ -80,8 +285,8 @@ array         := '[' (value (',' value)*)? ']'
 | ...with `joints: N` (N > 1) | An **N-segment serial chain** instead of a single joint — `arm left { joints: 6; reach: 900mm; }` produces `arm_left_1 … arm_left_6`, each its own revolute joint, `reach` split evenly across segments. |
 | `sensors { ... }` | Each child becomes a sensor via `Robot.attach_sensor`. `lidar`/`camera`/`imu` kinds are wired to the **real** `stacc.sensors` drivers (so they produce actual MuJoCo-backed data in `stacc rss run --sim`); any other kind falls back to a generic, inert `SensorSpec` so nothing is silently dropped. |
 | `appearance` / `style` | Real CSS-like selectors + cascade — see "Styling: selectors, variables, cascade" below. |
-| `component "name" { ... }` + `use name;` | The component's own properties become **defaults** (the using block's own properties win on conflict); its child blocks are prepended. Applied recursively at every nesting depth, with cycle detection. |
-| `use "path/to/file.rss:name";` | Cross-file component reuse — resolves `path/to/file.rss` against the compiling file's own directory, then any `--rss-path` directories, and pulls `name` from that file's `component` defs. This is the actual "shared stylesheet" behavior, not just per-file defaults. |
+| `component "name" { ... }` + `use name;` | The component's properties and custom parameters become **defaults** (the using block's values win on conflict); its child blocks are prepended. Applied recursively at every nesting depth, with cycle detection. |
+| `use "path/to/file.rss:name";` | Cross-file component reuse — resolves against the declaring file's directory, then the root file's directory and `--rss-path` directories; versioned files must match the importing RSS version. |
 | Anything else at the top level (e.g. a `navigation { ... }` block) | Not a recognized structural block, so nothing is built from it — but it's **never silently dropped**: its properties land in `robot.rss_metadata[block_name]`, and a warning is emitted (`stacc rss check`/`build` print it; also available as `robot.rss_warnings`). |
 | Any property that doesn't map onto a `Link`/`Joint`/`Geometry` field (`payload`, `actuator`, `motor`, sensor `model:` strings, ...) | Preserved verbatim in `robot.rss_metadata[link_name]`, unit-normalized, so it's inspectable even though nothing consumes it structurally yet. |
 

@@ -1,0 +1,12 @@
+rss_version: "2.0";
+robot membrane {
+    link base { mass: 1kg; }
+    material film { law: linear_elastic; density: 1000kg/m3; young_modulus: 100kPa; poisson_ratio: 0.3; }
+    deformable_body sheet {
+        topology: membrane; frame: base; material: film;
+        deformable_node a { position: [0mm, 0mm, 0mm]; }
+        deformable_node b { position: [20mm, 0mm, 0mm]; }
+        deformable_node c { position: [0mm, 20mm, 5mm]; }
+        deformable_element face { nodes: [a, b, c]; thickness: 0.5mm; }
+    }
+}
